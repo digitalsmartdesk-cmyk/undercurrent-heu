@@ -27,6 +27,15 @@ appears on the payment screen) and the sign-in link is printed in the server log
 npm test
 ```
 
+## Online preview (GitHub Pages)
+
+`index.html` at the repo root is a **static preview** for GitHub Pages
+(https://undercurrent-heu.quizykoo.online). It loads the real screens from `public/`, but
+`public/preview-api.js` stands in for the server inside the browser: no email is sent (a button
+opens the sign-in link), payments are simulated, and everything is kept only in that browser's
+storage. It is for looking at the product, not for real use. The real product needs a Node.js host
+(see Deploy); GitHub Pages cannot run it.
+
 ## Layout
 
 | Path | What it is |

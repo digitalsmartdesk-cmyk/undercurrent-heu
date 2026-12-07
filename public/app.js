@@ -195,6 +195,7 @@ const ptop = `<div class="ptop">${wm}${supportBtn}</div>`;
 const backrow = (h, withSupport = true) => `<div class="backrow"><button class="ico-btn" data-a="nav" data-h="${h}" aria-label="Back">${ic('back')}</button>${withSupport ? supportBtn : ''}</div>`;
 const row5 = (c) => `<div class="steps" role="img" aria-label="Reflection ${c} of 5">${[1, 2, 3, 4, 5].map((n) => `<span class="${n === c ? 'on' : ''}">${glyph(n, 30)}</span>`).join('')}</div>`;
 const devbar = () => {
+  if (S.pub?.previewMode) return '<div class="demobar">Preview · runs only in this browser · test payments · sample questions</div>';
   if (!S.pub?.dev && !S.pub?.sample) return '';
   const bits = [];
   if (S.pub.dev) bits.push('Development build');
@@ -268,6 +269,7 @@ ${err()}<button class="btn" data-a="submit-age" ${S.busy ? 'disabled' : ''}>Cont
   sent: () => `<div class="screen">${backrow('#/email')}<main class="center"><div class="card"><div class="c-dusk">${ic('mail', 'i-lg')}</div><h2 tabindex="-1">Check your email</h2>
 <p class="note c">If the address is right, a sign-in link is on its way. It works once and expires in a few minutes. The email does not name this product.</p>
 ${S.pub?.dev ? '<p class="note c">Development build: the link is printed in the server log.</p>' : ''}
+${S.previewLink ? `<p class="note c">Preview: no email is sent. Use this link instead.</p><button class="btn" data-a="nav" data-h="${esc(S.previewLink)}">Open sign-in link ${ic('arrow')}</button>` : ''}
 <button class="linkbtn" data-a="nav" data-h="#/email">Use a different email</button></div></main></div>`,
 
   signin_failed: () => `<div class="screen"><main class="center"><div class="card"><div class="c-dim">${ic('clock', 'i-lg')}</div><h2 tabindex="-1">This link no longer works</h2>
@@ -300,7 +302,7 @@ ${S.pub?.dev ? '<p class="note c">Development build: the link is printed in the 
     if (!o) qr = `<div class="wait">${S.error ? '' : 'Preparing…'}</div>`;
     else if (o.status === 'expired') qr = '<div class="wait">This code has expired.</div>';
     else if (!o.ready) qr = '<div class="wait">Preparing…</div>';
-    else qr = `<img src="/api/orders/${encodeURIComponent(o.id)}/qr" alt="UPI QR code for ${inr(o.amountPaise)}">`;
+    else qr = `<img src="${o.qrUrl || `/api/orders/${encodeURIComponent(o.id)}/qr`}" alt="UPI QR code for ${inr(o.amountPaise)}">`;
     const actions = !o ? '' : o.status === 'expired'
       ? `<button class="btn" data-a="new-code">Show a new code ${ic('redo')}</button>`
       : `<button class="btn line" data-a="check-paid">I have paid</button>${S.pub.mockPayments ? `<button class="btn" data-a="simulate">Simulate payment (development) ${ic('check')}</button>` : ''}`;
@@ -407,7 +409,8 @@ const A = {
     go(r.denied ? '#/denied' : '#/email');
   }),
   'send-link': () => busy(async () => {
-    await api('POST', '/api/auth/request', { email: S.email });
+    const r = await api('POST', '/api/auth/request', { email: S.email });
+    S.previewLink = r.previewLink || ''; // only the static preview returns this
     S.email = '';
     go('#/sent');
   }),
