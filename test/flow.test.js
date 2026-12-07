@@ -80,27 +80,6 @@ test('state-changing calls without the page header are refused', async (t) => {
   assert.equal(r.status, 403);
 });
 
-test('sequence lock: test 2 cannot be bought until test 1 is complete', async (t) => {
-  const app = await start(); t.after(app.close);
-  const c = await signedIn(app);
-  let o = (await c.call('GET', '/api/overview')).data.tests;
-  assert.deepEqual(o.map((x) => x.state), ['available', 'locked', 'locked', 'locked', 'locked']);
-  assert.equal(o[1].blurb, undefined, 'locked tests reveal no description');
-  for (const n of [2, 3, 4, 5]) assert.equal((await c.call('POST', `/api/tests/${n}/purchase`)).status, 409);
-
-  // Paying for test 1 is not enough; it must be completed.
-  const p = await c.call('POST', '/api/tests/1/purchase');
-  await c.call('POST', `/api/orders/${p.data.order.id}/simulate`);
-  assert.equal((await c.call('POST', '/api/tests/2/purchase')).status, 409);
-
-  const t1 = await c.call('GET', '/api/tests/1');
-  for (const q of t1.data.questions) await c.call('PUT', `/api/tests/1/answers/${q.num}`, { label: 'b' });
-  o = (await c.call('GET', '/api/overview')).data.tests;
-  assert.deepEqual(o.map((x) => x.state), ['completed', 'available', 'locked', 'locked', 'locked']);
-  assert.equal((await c.call('POST', '/api/tests/3/purchase')).status, 409);
-  assert.equal((await c.call('POST', '/api/tests/2/purchase')).status, 200);
-});
-
 test('questions are served only after payment; answers in order only', async (t) => {
   const app = await start(); t.after(app.close);
   const c = await signedIn(app);
@@ -130,77 +109,6 @@ test('questions are served only after payment; answers in order only', async (t)
   assert.deepEqual((await c.call('GET', '/api/tests/1')).data.attempt.answers, { 1: 'c' });
 });
 
-test('choice sheet: woven from implications, unsaved sheets expire, saved ones stay', async (t) => {
-  const app = await start(); t.after(app.close);
-  let c = await signedIn(app);
-  const last = await payAndFinish(app, c, 1, 'a');
-  assert.equal(last.data.done, true);
-  assert.equal(app.db.prepare('SELECT COUNT(*) c FROM answers').get().c, 0, 'answers are removed once the sheet exists');
-
-  const s = (await c.call('GET', '/api/tests/1/sheets')).data;
-  const expected = app.content.tests[0].questions.map((q) => q.options[0].implication);
-  for (const e of expected) assert.ok(s.sheets[0].text.includes(e));
-  assert.ok(s.sheets[0].text.startsWith('Taken together'));
-  assert.equal(s.quietLine, app.content.tests[0].quietLine);
-  assert.equal(s.sheets[0].saved, false);
-
-  const stored = app.db.prepare('SELECT body_enc FROM sheets').get().body_enc;
-  assert.ok(!stored.includes('Taken together'), 'sheet is encrypted at rest');
-
-  app.clock.t += 25 * 3600 * 1000;
-  app.service.purgeExpired();
-  assert.equal((await c.call('GET', '/api/tests/1/sheets')).data.sheets.length, 0);
-
-  await payAndFinish(app, c, 2, 'b');
-  const s2 = (await c.call('GET', '/api/tests/2/sheets')).data.sheets[0];
-  await c.call('POST', `/api/sheets/${s2.attemptId}/save`);
-  app.clock.t += 30 * DAY;
-  app.service.purgeExpired();
-  c = await signedIn(app); // the 7-day session has ended; sign in again
-  assert.equal((await c.call('GET', '/api/tests/2/sheets')).data.sheets[0].saved, true);
-
-  assert.equal((await c.call('DELETE', `/api/sheets/${s2.attemptId}`)).status, 200);
-  assert.equal(app.db.prepare('SELECT COUNT(*) c FROM sheets').get().c, 0, 'delete is a hard delete');
-});
-
-test('sheets belong to their owner', async (t) => {
-  const app = await start(); t.after(app.close);
-  const a = await signedIn(app, 'a@example.com');
-  const b = await signedIn(app, 'b@example.com');
-  await payAndFinish(app, a, 1);
-  const id = (await a.call('GET', '/api/tests/1/sheets')).data.sheets[0].attemptId;
-  assert.equal((await b.call('DELETE', `/api/sheets/${id}`)).status, 404);
-  assert.equal((await b.call('GET', '/api/tests/1/sheets')).data.sheets.length, 0);
-  const order = (await b.call('POST', '/api/tests/1/purchase')).data.order;
-  assert.equal((await a.call('GET', `/api/orders/${order.id}`)).status, 404);
-});
-
-test('retake: once, and only after 14 days', async (t) => {
-  const app = await start(); t.after(app.close);
-  let c = await signedIn(app);
-  await payAndFinish(app, c, 1, 'a');
-  const first = (await c.call('GET', '/api/tests/1/sheets')).data.sheets[0];
-  await c.call('POST', `/api/sheets/${first.attemptId}/save`);
-  let r = await c.call('POST', '/api/tests/1/purchase');
-  assert.equal(r.status, 409);
-  assert.equal(r.data.error, 'retake_not_yet');
-
-  app.clock.t += 14 * DAY;
-  c = await signedIn(app); // sessions last 7 days
-  r = await c.call('POST', '/api/tests/1/purchase');
-  assert.equal(r.status, 200);
-  assert.equal(r.data.status, 'in_progress', 'retake is free by default (RETAKE_PRICE_PAISE=0)');
-  const t1 = await c.call('GET', '/api/tests/1');
-  assert.equal(t1.data.attempt.kind, 'retake');
-  for (const q of t1.data.questions) await c.call('PUT', `/api/tests/1/answers/${q.num}`, { label: 'd' });
-  assert.equal((await c.call('GET', '/api/tests/1/sheets')).data.sheets.length, 2);
-
-  app.clock.t += 30 * DAY;
-  c = await signedIn(app);
-  r = await c.call('POST', '/api/tests/1/purchase');
-  assert.equal(r.data.error, 'no_retake');
-});
-
 test('expired payment codes are replaced, and a late payment still counts', async (t) => {
   const app = await start(); t.after(app.close);
   const c = await signedIn(app);
@@ -224,6 +132,7 @@ test('delete everything removes account, answers, sheets and sessions', async (t
   const p = await c.call('POST', '/api/tests/2/purchase');
   await c.call('POST', `/api/orders/${p.data.order.id}/simulate`);
   await c.call('PUT', '/api/tests/2/answers/1', { label: 'a' });
+  assert.ok(app.db.prepare('SELECT COUNT(*) c FROM answers').get().c > 1);
 
   assert.equal((await c.call('DELETE', '/api/account', {})).status, 400, 'needs explicit confirmation');
   const r = await c.call('DELETE', '/api/account', { confirm: 'delete-everything' });
@@ -255,10 +164,188 @@ test('discretion headers and neutral page title', async (t) => {
   }
 });
 
-test('public endpoint carries support numbers and never question implications beyond the preview', async (t) => {
+
+const titles = (app) => app.content.tests.map((t) => t.title);
+
+test('sequence lock: only the next test exists; later ones answer 404', async (t) => {
+  const app = await start(); t.after(app.close);
+  const c = await signedIn(app);
+  let o = (await c.call('GET', '/api/overview')).data.tests;
+  assert.deepEqual(o.map((x) => [x.num, x.state]), [[1, 'available']]);
+  for (const n of [2, 3, 4, 5]) {
+    for (const [m, u] of [['POST', `/api/tests/${n}/purchase`], ['GET', `/api/tests/${n}`], ['GET', `/api/tests/${n}/reading`], ['GET', `/api/tests/${n}/comparison`]]) {
+      const r = await c.call(m, u);
+      assert.equal(r.status, 404, `${m} ${u}`);
+      assert.ok(!JSON.stringify(r.data).includes(app.content.tests[n - 1].title));
+    }
+  }
+  // Paying for test 1 is not enough; it must be completed.
+  const p = await c.call('POST', '/api/tests/1/purchase');
+  await c.call('POST', `/api/orders/${p.data.order.id}/simulate`);
+  assert.equal((await c.call('POST', '/api/tests/2/purchase')).status, 404);
+
+  const t1 = await c.call('GET', '/api/tests/1');
+  for (const q of t1.data.questions) await c.call('PUT', `/api/tests/1/answers/${q.num}`, { label: 'b' });
+  o = (await c.call('GET', '/api/overview')).data.tests;
+  assert.deepEqual(o.map((x) => [x.num, x.state]), [[1, 'completed'], [2, 'available']]);
+  assert.equal((await c.call('POST', '/api/tests/3/purchase')).status, 404);
+  assert.equal((await c.call('POST', '/api/tests/2/purchase')).status, 200);
+});
+
+test('nothing is revealed ahead, at every step of the way', async (t) => {
+  const app = await start(); t.after(app.close);
+  const all = titles(app);
+  const leaks = (json, shownUpTo) => all.slice(shownUpTo).filter((x) => json.includes(x));
+
+  const pub = JSON.stringify(await (await fetch(`${app.base}/api/public`)).json());
+  assert.deepEqual(leaks(pub, 1), [], 'home shows only the gateway');
+  assert.ok(!/\bfive\b|of 5|495/i.test(pub));
+
+  const c = await signedIn(app);
+  for (let n = 1; n <= 5; n++) {
+    // While test n is the next one, only tests 1..n may be named anywhere.
+    for (const u of ['/api/overview', `/api/tests/${n}/purchase`]) {
+      const r = await c.call(u.endsWith('purchase') ? 'POST' : 'GET', u);
+      assert.deepEqual(leaks(JSON.stringify(r.data), n), [], `${u} before finishing ${n}`);
+    }
+    await payAndFinish(app, c, n, 'c');
+    // The reading of test n may name test n+1 (the door), and nothing beyond.
+    const rd = (await c.call('GET', `/api/tests/${n}/reading`)).data;
+    assert.deepEqual(leaks(JSON.stringify(rd), n + 1), [], `reading ${n}`);
+    if (n < 5) {
+      assert.equal(rd.quietLine, app.content.tests[n - 1].quietLine);
+      assert.deepEqual([rd.next.num, rd.next.title, rd.next.pricePaise], [n + 1, all[n], 9900]);
+    } else {
+      assert.equal(rd.quietLine, null, 'the last test points nowhere');
+      assert.equal(rd.next, undefined);
+    }
+  }
+  assert.equal((await c.call('GET', '/api/overview')).data.tests.length, 5);
+});
+
+test('the reading: four woven paragraphs from the person\'s own lines; kept until deleted or expired', async (t) => {
+  const app = await start(); t.after(app.close);
+  let c = await signedIn(app);
+  const last = await payAndFinish(app, c, 1, 'a');
+  assert.deepEqual(last.data, { done: true, kind: 'first' });
+
+  const rd = (await c.call('GET', '/api/tests/1/reading')).data;
+  assert.equal(rd.lead, 'Taken together, here is what your answers reflect back.');
+  assert.equal(rd.sheets.length, 1);
+  const paras = rd.sheets[0].paragraphs;
+  assert.equal(paras.length, 4);
+  const lines = app.content.tests[0].questions.map((q) => q.options[0].implication);
+  assert.ok(paras[0].startsWith(lines[0]), 'each paragraph opens with an approved line, unchanged');
+  for (const l of lines) assert.ok(paras.join(' ').toLowerCase().includes(l.slice(1).toLowerCase()), l);
+  assert.equal(rd.saved, false);
+
+  const stored = app.db.prepare('SELECT body_enc FROM sheets').get().body_enc;
+  assert.ok(!stored.includes(lines[0].slice(0, 12)), 'reading is encrypted at rest');
+
+  // Unsaved: gone after 24 hours, with its answers; the test stays complete.
+  app.clock.t += 25 * 3600 * 1000;
+  app.service.purgeExpired();
+  assert.equal((await c.call('GET', '/api/tests/1/reading')).data.kept, false);
+  assert.equal(app.db.prepare('SELECT COUNT(*) c FROM answers').get().c, 0);
+  assert.equal((await c.call('GET', '/api/overview')).data.tests[1].state, 'available');
+
+  // Saved: stays.
+  await payAndFinish(app, c, 2, 'b');
+  await c.call('POST', '/api/tests/2/reading/save');
+  app.clock.t += 30 * 86400000;
+  app.service.purgeExpired();
+  c = await signedIn(app); // the 7-day session has ended
+  assert.equal((await c.call('GET', '/api/tests/2/reading')).data.saved, true);
+});
+
+test('readings belong to their owner', async (t) => {
+  const app = await start(); t.after(app.close);
+  const a = await signedIn(app, 'a@example.com');
+  const b = await signedIn(app, 'b@example.com');
+  await payAndFinish(app, a, 1);
+  assert.equal((await b.call('GET', '/api/tests/1/reading')).status, 404);
+  assert.equal((await b.call('DELETE', '/api/tests/1/reading')).status, 404);
+  assert.equal((await a.call('GET', '/api/tests/1/reading')).data.kept, true);
+  const order = (await b.call('POST', '/api/tests/1/purchase')).data.order;
+  assert.equal((await a.call('GET', `/api/orders/${order.id}`)).status, 404);
+});
+
+test('retake: once, 14 days after the first attempt, included in the price, with a comparison', async (t) => {
+  const app = await start(); t.after(app.close);
+  let c = await signedIn(app);
+  await payAndFinish(app, c, 1, 'a');
+  await c.call('POST', '/api/tests/1/reading/save');
+  let r = await c.call('POST', '/api/tests/1/purchase');
+  assert.equal(r.data.error, 'retake_not_yet');
+  assert.equal((await c.call('GET', '/api/tests/1/comparison')).status, 404);
+
+  app.clock.t += 14 * 86400000;
+  c = await signedIn(app);
+  assert.equal((await c.call('GET', '/api/overview')).data.tests[0].retake.status, 'available');
+  r = await c.call('POST', '/api/tests/1/purchase');
+  assert.deepEqual([r.data.status, r.data.kind, r.data.order], ['in_progress', 'retake', null], 'no second payment');
+  const t1 = await c.call('GET', '/api/tests/1');
+  let done;
+  for (const q of t1.data.questions) done = await c.call('PUT', `/api/tests/1/answers/${q.num}`, { label: q.num <= 3 ? 'b' : 'a' });
+  assert.deepEqual(done.data, { done: true, kind: 'retake' });
+
+  const cmp = (await c.call('GET', '/api/tests/1/comparison')).data;
+  assert.deepEqual([cmp.unchanged, cmp.shifted, cmp.marks.length], [17, 3, 20]);
+  assert.deepEqual(cmp.marks.slice(0, 4), ['shifted', 'shifted', 'shifted', 'unchanged']);
+  const q1 = app.content.tests[0].questions[0];
+  assert.deepEqual(cmp.rows[0], { num: 1, question: q1.text, then: q1.options[0].text, now: q1.options[1].text });
+  assert.ok(!/deeper|better|worse|score|%/i.test(JSON.stringify({ ...cmp, rows: [] })), 'two classes only');
+
+  const rd = (await c.call('GET', '/api/tests/1/reading')).data;
+  assert.deepEqual(rd.sheets.map((x) => x.kind), ['first', 'retake']);
+  assert.equal(rd.canCompare, true);
+  assert.equal((await c.call('GET', '/api/overview')).data.tests[0].retake.status, 'completed');
+
+  app.clock.t += 30 * 86400000;
+  c = await signedIn(app);
+  assert.equal((await c.call('POST', '/api/tests/1/purchase')).data.error, 'no_retake');
+});
+
+test('a deleted reading: test stays complete, next stays open, no retake or comparison', async (t) => {
+  const app = await start(); t.after(app.close);
+  let c = await signedIn(app);
+  await payAndFinish(app, c, 1, 'a');
+  assert.equal((await c.call('DELETE', '/api/tests/1/reading')).status, 200);
+  assert.equal(app.db.prepare('SELECT COUNT(*) c FROM sheets').get().c, 0, 'hard delete');
+  assert.equal(app.db.prepare('SELECT COUNT(*) c FROM answers').get().c, 0, 'answers go with it');
+  const o = (await c.call('GET', '/api/overview')).data.tests;
+  assert.deepEqual(o.map((x) => x.state), ['completed', 'available']);
+  assert.equal(o[0].reading.kept, false);
+  assert.equal(o[0].retake.status, 'unavailable');
+  app.clock.t += 15 * 86400000;
+  c = await signedIn(app);
+  assert.equal((await c.call('POST', '/api/tests/1/purchase')).data.error, 'no_retake');
+  assert.equal((await c.call('GET', '/api/tests/1/comparison')).status, 404);
+});
+
+test('development helper to skip the 14-day wait is refused in production', async (t) => {
+  const app = await start(); t.after(app.close);
+  const c = await signedIn(app);
+  await payAndFinish(app, c, 1);
+  await c.call('POST', '/api/tests/1/reading/save');
+  assert.equal((await c.call('POST', '/api/tests/1/skip-wait')).status, 200);
+  assert.equal((await c.call('GET', '/api/overview')).data.tests[0].retake.status, 'available');
+
+  const prod = await start({ production: true }); t.after(prod.close);
+  const p = await signedIn(prod);
+  const ord = (await p.call('POST', '/api/tests/1/purchase')).data.order;
+  assert.equal((await p.call('POST', `/api/orders/${ord.id}/simulate`)).status, 404, 'no simulated payments in production');
+  const row = prod.db.prepare('SELECT provider_ref FROM payment_orders WHERE id = ?').get(ord.id);
+  prod.service.applyPayment({ providerRef: row.provider_ref, paymentRef: 'p', amountPaise: 9900 });
+  await payAndFinish(prod, p, 1);
+  assert.equal((await p.call('POST', '/api/tests/1/skip-wait')).status, 404);
+});
+
+test('public endpoint: support numbers, the gateway only, no implications', async (t) => {
   const app = await start(); t.after(app.close);
   const r = await (await fetch(`${app.base}/api/public`)).json();
   assert.deepEqual(r.support.map((s) => s.number), ['14416', '9820466726']);
-  assert.equal(r.tests.length, 5);
-  assert.equal(r.tests[0].questions, undefined);
+  assert.deepEqual(r.gateway, { num: 1, title: 'The Part You Rarely Discuss', total: 20 });
+  assert.equal(r.tests, undefined);
+  assert.equal(r.preview.question.options[0].implication, undefined);
 });

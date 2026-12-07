@@ -1,50 +1,46 @@
 # Product spec — Undercurrent
 
-Source: the owner's brief (see `reference/original-prototype/chat1.md`) and later instructions in this project.
+This spec is the owner's product rules and is non-negotiable. Where an older design showed all five tests with locks, this spec wins.
 
 ## What it is
-A private, single-purpose self-reflection product for adults about a person's own relationship to their sexual self:
-ease or unease with it, desire as an inner experience, closeness and vulnerability, silence and shame, self-acceptance.
-It is introspective and emotional, **not physical**. There is no explicit material anywhere, and the design must never imply otherwise.
+A private self-reflection product for adults about their inner relationship to their own sexual self: ease, desire, closeness, silence, self-acceptance. Introspective, **never about acts, bodies or technique**; nothing explicit anywhere; no instruction and no advice. Where shame or difficulty is chosen, the implication is held gently, never deepened, never treats the person as a problem.
 
-## The five tests (strict order)
-1. The Part You Rarely Discuss
+## Architecture
+Five tests, each a separate purchase:
+1. **The Part You Rarely Discuss** — the gateway (₹99, complete on its own)
 2. The Shape of Wanting
 3. What Closeness Asks
-4. What Is Never Spoken (the most careful one; touches silence and shame)
+4. What Is Never Spoken (carries the "never-said" question, Q20)
 5. At Ease With Yourself
 
-Each test: **20 questions, 4 options each** (demo: 4 sample questions). Exact intro copy per test is in `data/tests.json`.
+Every test: **20 questions, 4 options each, 80 implications**. Flat **₹99** per test, no bundle, no subscription, no free tier, no tier or sensitivity premium. Internally "fully travelled" is ₹495; this figure is never shown to customers.
 
-## Commercial model
-- **₹99 per test**, paid individually. **No bundle, package, subscription or discount.** No pricing table, tier comparison or "save with the full set".
-- **Strict sequence:** test N+1 cannot be purchased until test N is complete.
-- Payment: **UPI QR** (scan, pay, confirm). Payment screen must state plainly that the billing descriptor is discreet and does not name the product.
-- Locked tests are visible but unavailable: title and a lock only (no descriptions revealed in the app list).
+## Invisible framing (the most important rule)
+- **Home page sells one product only: the gateway.** Depth tests are not listed, previewed, counted or hinted at. No "five", no "1 of 5", no arc, no map.
+- **Unlock is strictly sequential.** Test N+1 is revealed and purchasable only after test N is complete. The customer is never shown more than the next door.
+- **After each sheet, one quiet line** (tests 1–4, text in `data/tests.json`) points to the next test. No sell, no urgency, no preview, no follow-up email. Doing nothing means nothing follows. **Test 5 points nowhere.**
+- **Account/portrait shows only sheets the person owns.** No locked placeholders, no "3 of 5", no progress indicators of any kind across tests.
+
+## Retake and comparison
+Every test is retakeable **exactly once** (two attempts in total), with a **mandatory 14-day gap measured from the first attempt of that test**. The second attempt produces a **comparison sheet** classifying each answer. The comparison has two classes only (**Unchanged / Shifted**) by owner decision; there is no depth ranking and no "Deeper". The retake is included in the original ₹99 (an entitlement, not a new purchase).
 
 ## Flow
-Home (hero) → age gate → register (magic link) → test list → buy test 1 (UPI) → test intro → questions → choice sheet → list (test 2 purchasable, 3–5 locked) → account → support.
+Home (one product) → age gate → email magic-link → buy gateway (UPI) → intro → 20 questions → choice sheet + quiet line → (door to next test, ₹99) → … ; account: owned sheets, retake, comparison, delete everything; support from anywhere.
 
 ## Screens and rules
-- **Home / hero:** must explain what the product is before anything else, with a real preview of the experience; plain, adult, non-titillating language; prominent "private" and "adults only".
-- **Age gate:** full screen, before any product content, **date-of-birth entry (not a tick box)**. Failing it shows a plain, kind message and nothing else.
-- **Registration:** email only, magic link. No password, no phone number, no social login, no name. Minimal data collection is shown as a feature.
-- **Question screen:** one question at a time, four options. Selecting an option does **not** advance; the user must press Continue (so they can change their answer). Calm, generous whitespace, no timer, no countdown, quiet progress only.
-- **Choice sheet:** a single woven paragraph in a calm column. Options: save privately, delete. A quiet closing line leads to the next test (none after test 5).
-- **Account:** completed tests, re-read sheets, **retake once per test after 14 days**, and a clearly reachable **delete everything** control.
-- **Support:** reachable from every screen of the test flow. Warm, plain, no forms, no assessment questions. Lists India resources directly: **Tele-MANAS 14416** (free, 24/7) and **AASRA 9820466726**. Never gated behind further steps.
+- **Age gate:** full screen, DOB entry (not a tick box). Under 18 → plain, kind end screen only.
+- **Registration:** email only, magic link. No password, name, phone or social login.
+- **Question screen:** one at a time, four options, quiet progress only, **selecting does not advance; Continue is required**; no timer, no urgency.
+- **Choice sheet:** the person's selected implications **woven into a single reflected reading — never listed back as separate lines.** Observes only. Reads as complete. Save privately / delete.
+- **Payment:** UPI QR; the screen states the billing descriptor is discreet and does not name the product.
+- **Support:** one tap from every screen, warm and plain, no forms. India: **Tele-MANAS 14416** (free, 24/7), **AASRA 9820466726**. Never gated.
+- **Test 4 safeguard:** no mandatory crisis interstitial is required for this product Test 4 handles disclosure in the implication text itself (e.g. Q1 option b, Q20 option c point toward support). The persistent support link applies everywhere.
 
-## Discretion requirements (functional, not cosmetic)
-- Neutral browser tab title and favicon (demo uses title "Notebook" and a plain grey square).
-- Discreet billing descriptor, stated before payment.
-- No marketing email, no re-engagement nudges, no notifications of any kind.
-- Visible, immediate way to delete all data.
-- No sharing features, no social buttons, no referral mechanics anywhere.
+## Discretion requirements
+Neutral tab title and favicon ("Notebook", plain grey square in the demo) · discreet billing descriptor stated before payment · no marketing email, no re-engagement, no notifications · immediate visible delete-everything · no sharing features, referral or social buttons.
+
+## Voice rules (for all content and any generated text)
+No scores, no advice, no diagnosis, **no comparison to others, no "many people"**, no micro-affirmations. The sheet speaks to one person only. Surface-neutrality of options: equal length, title case, plain words, parallel shape.
 
 ## Explicitly excluded
-Explicit/anatomical/suggestive content or imagery; scoring, percentages, type labels, gauges, comparison to other users; bundles, packages, subscriptions, cross-sell; social proof, testimonials, user counts; advice, tips, recommendations, "next steps" language; timers, streaks, gamification, urgency devices.
-
-## Open product decisions for the owner
-- Test 4 safeguard: the Mortality prototype routes a flagged option to a crisis screen before the sheet. Undercurrent's brief does not require this, and the demo has only the always-available Support link. Decide whether Test 4 needs an interstitial.
-- Final home-page copy (hero, step text, five one-liners) — drafted for the demo, not yet approved.
-- Payment provider and billing descriptor wording.
+Explicit or suggestive content or imagery; scoring, percentages, type labels, gauges; comparison to other users; bundles/packages/cross-sell; social proof, testimonials, user counts; advice or "next steps" language; timers, streaks, gamification, urgency devices; any screen showing the shape of the full set of tests.

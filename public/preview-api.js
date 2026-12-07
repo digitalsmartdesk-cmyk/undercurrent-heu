@@ -6,13 +6,14 @@
    localStorage, and "Delete all data" clears it. Payments are simulated. */
 
 (() => {
-  const KEY = 'nb-preview-v1';
+  const KEY = 'nb-preview-v2';
   const DAY = 86400000;
   const PRICE = 9900;
   const RETAKE_DAYS = 14;
   const UNSAVED_HOURS = 24;
   const ORDER_MINUTES = 30;
-  const LEAD_IN = 'Taken together, this is what your answers reflect back:';
+  const LEAD = 'Taken together, here is what your answers reflect back.';
+  const CONN = ['', ' Alongside that, ', ' And ', ' Beneath that, ', ' '];
   const SUPPORT = [
     { name: 'Tele-MANAS', number: '14416', note: 'Free · 24/7' },
     { name: 'AASRA', number: '9820466726', note: '' },
@@ -53,24 +54,38 @@
     return { ok: true, adult: age >= 18 };
   }
 
+  // Same rule-based join as src/sheet.js.
+  const lowerFirst = (s) => (/^I[ '’]/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1));
   function weave(test, labels) {
-    const seen = new Set(), parts = [];
-    for (const q of test.questions) {
-      const o = q.options.find((x) => x.label === labels[q.num]);
-      let s = String(o.implication).trim();
-      if (!/[.!?…]$/.test(s)) s += '.';
-      if (!seen.has(s)) { seen.add(s); parts.push(s); }
+    const lines = test.questions.map((q) => String(q.options.find((x) => x.label === labels[q.num]).implication).trim());
+    const out = [];
+    for (let i = 0; i < lines.length; i += 5) {
+      out.push(lines.slice(i, i + 5).map((s, k) => (k === 0 ? s : CONN[k] === ' ' ? ` ${s}` : CONN[k] + lowerFirst(s))).join(''));
     }
-    return `${LEAD_IN} ${parts.join(' ')}`;
+    return out;
   }
 
-  const testBy = (n) => { const t = content.tests.find((x) => x.num === n); if (!t) throw new E(404, 'not_found'); return t; };
   const attemptsFor = (n) => st.attempts.filter((a) => a.test === n);
   const first = (n) => attemptsFor(n).find((a) => a.kind === 'first');
+  const retakeOf = (n) => attemptsFor(n).find((a) => a.kind === 'retake');
   const active = (n) => attemptsFor(n).filter((a) => a.status !== 'completed').pop();
-  const unlocked = (n) => n === 1 || (first(n - 1) && first(n - 1).status === 'completed');
-  const liveSheets = (n) => st.sheets.filter((s) => s.test === n && (s.expiresAt === null || s.expiresAt > now()));
+  const complete = (n) => first(n)?.status === 'completed';
+  const nextNum = () => { for (const t of content.tests) if (!complete(t.num)) return t.num; return null; };
+  // Only completed tests and the single next one exist for the person.
+  const visible = (n) => {
+    const t = content.tests.find((x) => x.num === n);
+    if (!t || (!complete(n) && nextNum() !== n)) throw new E(404, 'not_found');
+    return t;
+  };
+  const sheetOf = (a) => (a && a.status === 'completed' ? st.sheets.find((s) => s.attemptId === a.id && (s.saved || s.expiresAt > now())) : null);
   const needUser = () => { if (!st.signedIn) throw new E(401, 'signed_out'); };
+  const retakeInfo = (n) => {
+    const f = first(n), r = retakeOf(n);
+    const availableAt = f.completedAt + RETAKE_DAYS * DAY;
+    const status = r ? (r.status === 'completed' ? 'completed' : 'in_progress') : !sheetOf(f) ? 'unavailable' : now() >= availableAt ? 'available' : 'waiting';
+    return { status, availableAt };
+  };
+  const ownedComplete = (n) => { const t = visible(n); if (!complete(n)) throw new E(404, 'not_found'); return t; };
 
   function placeholderQr(seed) {
     let s = [...seed].reduce((a, c) => (a * 31 + c.charCodeAt(0)) & 0x7fffffff, 7);
@@ -96,13 +111,13 @@
   const routes = [
     ['GET', /^\/api\/public$/, () => {
       const p = content.home.preview;
-      const t = testBy(p.test);
+      const t = content.tests[0];
       const q = t.questions.find((x) => x.num === p.question);
       const picks = {};
       p.sheetPicks.forEach((l, i) => { if (t.questions[i]) picks[t.questions[i].num] = l; });
       return {
-        tests: content.tests.map((x) => ({ num: x.num, title: x.title, blurb: content.home.blurbs?.[x.num] || '' })),
-        preview: { question: { text: q.text, options: q.options.map((o) => ({ label: o.label, text: o.text })) }, selected: p.selected, sheet: weave({ questions: t.questions.filter((x) => picks[x.num]) }, picks) },
+        gateway: { num: t.num, title: t.title, total: t.questions.length },
+        preview: { question: { text: q.text, options: q.options.map((o) => ({ label: o.label, text: o.text })) }, questionIndex: t.questions.indexOf(q), total: t.questions.length, selected: p.selected, sheet: `${LEAD} ${weave({ questions: t.questions.filter((x) => picks[x.num]) }, picks)[0]}` },
         pricePaise: PRICE, billingDescriptor: 'NOTEBOOK', support: SUPPORT, fullQuestionCount: 20,
         sample: content.tests.some((x) => x.questions.length !== 20), dev: false, mockPayments: true, previewMode: true, unsavedSheetTtlHours: UNSAVED_HOURS,
       };
@@ -134,44 +149,48 @@
     ['POST', /^\/api\/auth\/signout$/, () => { st.signedIn = false; return { signedIn: false }; }],
     ['GET', /^\/api\/overview$/, () => {
       needUser();
-      return {
-        tests: content.tests.map((t) => {
-          const n = t.num, f = first(n), a = active(n);
-          const state = !f ? (unlocked(n) ? 'available' : 'locked') : f.status;
-          const item = { num: n, title: t.title, state, total: t.questions.length };
-          if (state !== 'locked') item.blurb = content.home.blurbs?.[n] || '';
+      const tests = [];
+      for (const t of content.tests) {
+        const n = t.num, a = active(n);
+        if (complete(n)) {
+          const fs = sheetOf(first(n));
+          const item = { num: n, title: t.title, state: 'completed', total: t.questions.length };
+          item.reading = fs ? { kept: true, saved: fs.saved, expiresAt: fs.expiresAt } : { kept: false };
+          item.retake = retakeInfo(n);
+          item.canCompare = !!(fs && sheetOf(retakeOf(n)));
           if (a) item.active = { kind: a.kind, status: a.status, answered: Object.keys(a.answers).length };
-          if (state === 'completed') {
-            const r = attemptsFor(n).find((x) => x.kind === 'retake');
-            item.sheets = liveSheets(n).map((s) => ({ attemptId: s.attemptId, kind: s.kind, saved: s.saved, expiresAt: s.expiresAt }));
-            item.retake = { availableAt: f.completedAt + RETAKE_DAYS * DAY, status: r ? r.status : 'unused', pricePaise: 0 };
-          }
-          return item;
-        }),
-      };
+          tests.push(item);
+          continue;
+        }
+        const f = first(n);
+        const item = { num: n, title: t.title, state: f ? f.status : 'available', total: t.questions.length, pricePaise: PRICE };
+        if (f) item.active = { kind: 'first', status: f.status, answered: Object.keys(f.answers).length };
+        tests.push(item);
+        break;
+      }
+      return { tests };
     }],
     ['POST', /^\/api\/tests\/(\d+)\/purchase$/, (b, [n]) => {
-      needUser(); testBy(n);
-      if (!unlocked(n)) throw new E(409, 'locked', 'This reflection opens after the one before it.');
+      needUser(); visible(n);
       let a = active(n);
       if (!a) {
-        const f = first(n);
         let kind = 'first';
-        if (f) {
-          if (attemptsFor(n).some((x) => x.kind === 'retake')) throw new E(409, 'no_retake', 'This reflection has already been retaken.');
-          if (now() < f.completedAt + RETAKE_DAYS * DAY) throw new E(409, 'retake_not_yet', 'The retake is not open yet.');
+        if (complete(n)) {
+          const r = retakeInfo(n);
+          if (r.status === 'completed' || r.status === 'unavailable') throw new E(409, 'no_retake', 'There is no retake for this reflection.');
+          if (r.status === 'waiting') throw new E(409, 'retake_not_yet', 'The retake opens 14 days after your first attempt.');
           kind = 'retake';
         }
         a = { id: id(), test: n, kind, status: kind === 'first' ? 'awaiting_payment' : 'in_progress', answers: {} };
         st.attempts.push(a);
       }
-      if (a.status !== 'awaiting_payment') return { status: a.status, order: null };
+      if (a.status !== 'awaiting_payment') return { status: a.status, kind: a.kind, order: null };
       let o = st.orders.find((x) => x.attemptId === a.id && x.status === 'created' && x.expiresAt > now());
       if (!o) {
         o = { id: `ord_${id()}`, attemptId: a.id, amount: PRICE, status: 'created', expiresAt: now() + ORDER_MINUTES * 60000 };
         st.orders.push(o);
       }
-      return { status: a.status, order: orderView(o) };
+      return { status: a.status, kind: a.kind, order: orderView(o) };
     }],
     ['GET', /^\/api\/orders\/([^/]+)$/, (b, [oid]) => {
       needUser();
@@ -192,10 +211,10 @@
     }],
     ['GET', /^\/api\/tests\/(\d+)$/, (b, [n]) => {
       needUser();
-      const t = testBy(n);
+      const t = visible(n);
       const a = attemptsFor(n).find((x) => x.status === 'in_progress');
       if (!a && !attemptsFor(n).some((x) => x.status === 'completed')) throw new E(403, 'not_entitled');
-      const v = { num: t.num, title: t.title, introP1: t.introP1, introP2: t.introP2, quietLine: t.quietLine ?? null, total: t.questions.length };
+      const v = { num: t.num, title: t.title, intro: t.intro, total: t.questions.length };
       if (a) {
         v.attempt = { kind: a.kind, answers: { ...a.answers } };
         v.questions = t.questions.map((x) => ({ num: x.num, text: x.text, options: x.options.map((o) => ({ label: o.label, text: o.text })) }));
@@ -204,7 +223,8 @@
     }],
     ['PUT', /^\/api\/tests\/(\d+)\/answers\/(\d+)$/, (b, [n, q]) => {
       needUser();
-      const t = testBy(n);
+      const t = content.tests.find((x) => x.num === n);
+      if (!t) throw new E(404, 'not_found');
       if (!['a', 'b', 'c', 'd'].includes(b?.label)) throw new E(400, 'invalid_answer');
       const a = attemptsFor(n).find((x) => x.status === 'in_progress');
       if (!a) throw new E(403, 'not_entitled');
@@ -212,27 +232,53 @@
       if (q < 1 || q > Math.min(count + 1, t.questions.length)) throw new E(409, 'out_of_order');
       a.answers[q] = b.label;
       if (Object.keys(a.answers).length < t.questions.length) return { done: false, answered: Object.keys(a.answers).length };
-      st.sheets.push({ attemptId: a.id, test: n, kind: a.kind, text: weave(t, a.answers), saved: false, expiresAt: now() + UNSAVED_HOURS * 3600000 });
-      a.answers = {}; a.status = 'completed'; a.completedAt = now();
-      return { done: true, attemptId: a.id };
+      const saved = a.kind === 'retake' ? !!sheetOf(first(n))?.saved : false;
+      st.sheets.push({ attemptId: a.id, paragraphs: weave(t, a.answers), saved, expiresAt: saved ? null : now() + UNSAVED_HOURS * 3600000 });
+      a.status = 'completed'; a.completedAt = now();
+      return { done: true, kind: a.kind };
     }],
-    ['GET', /^\/api\/tests\/(\d+)\/sheets$/, (b, [n]) => {
+    ['GET', /^\/api\/tests\/(\d+)\/reading$/, (b, [n]) => {
       needUser();
-      const t = testBy(n);
-      return { num: t.num, title: t.title, quietLine: t.quietLine ?? null, sheets: liveSheets(n).map((s) => ({ attemptId: s.attemptId, kind: s.kind, text: s.text, saved: s.saved, expiresAt: s.expiresAt })) };
+      const t = ownedComplete(n);
+      const fs = sheetOf(first(n)), rs = sheetOf(retakeOf(n));
+      const sheets = [];
+      if (fs) sheets.push({ kind: 'first', paragraphs: fs.paragraphs });
+      if (rs) sheets.push({ kind: 'retake', paragraphs: rs.paragraphs });
+      const v = { num: t.num, title: t.title, lead: LEAD, quietLine: t.quietLine ?? null, kept: !!fs, saved: !!fs?.saved, expiresAt: fs?.expiresAt ?? null, sheets, canCompare: !!(fs && rs) };
+      const nt = content.tests.find((x) => x.num === n + 1);
+      if (t.quietLine && nt && nextNum() === nt.num) v.next = { num: nt.num, title: nt.title, pricePaise: PRICE, state: first(nt.num)?.status || 'available' };
+      return v;
     }],
-    ['POST', /^\/api\/sheets\/(\d+)\/save$/, (b, [sid]) => {
+    ['GET', /^\/api\/tests\/(\d+)\/comparison$/, (b, [n]) => {
       needUser();
-      const s = st.sheets.find((x) => x.attemptId === sid);
-      if (!s) throw new E(404, 'not_found');
-      s.saved = true; s.expiresAt = null;
+      const t = ownedComplete(n);
+      const f = first(n), r = retakeOf(n);
+      if (!sheetOf(f) || !sheetOf(r)) throw new E(404, 'not_found');
+      const rows = t.questions.map((q) => {
+        const tx = (l) => q.options.find((o) => o.label === l).text;
+        return { num: q.num, shifted: f.answers[q.num] !== r.answers[q.num], question: q.text, then: tx(f.answers[q.num]), now: tx(r.answers[q.num]) };
+      });
+      const sh = rows.filter((x) => x.shifted);
+      return { num: t.num, title: t.title, marks: rows.map((x) => (x.shifted ? 'shifted' : 'unchanged')), unchanged: rows.length - sh.length, shifted: sh.length, rows: sh.map(({ num, question, then, now }) => ({ num, question, then, now })) };
+    }],
+    ['POST', /^\/api\/tests\/(\d+)\/reading\/save$/, (b, [n]) => {
+      needUser(); ownedComplete(n);
+      if (!sheetOf(first(n))) throw new E(404, 'not_found');
+      for (const a of attemptsFor(n)) for (const s of st.sheets) if (s.attemptId === a.id) { s.saved = true; s.expiresAt = null; }
       return { saved: true };
     }],
-    ['DELETE', /^\/api\/sheets\/(\d+)$/, (b, [sid]) => {
-      needUser();
-      if (!st.sheets.some((x) => x.attemptId === sid)) throw new E(404, 'not_found');
-      st.sheets = st.sheets.filter((x) => x.attemptId !== sid);
+    ['DELETE', /^\/api\/tests\/(\d+)\/reading$/, (b, [n]) => {
+      needUser(); ownedComplete(n);
+      const ids = attemptsFor(n).map((a) => a.id);
+      st.sheets = st.sheets.filter((s) => !ids.includes(s.attemptId));
+      for (const a of attemptsFor(n)) a.answers = {};
+      st.attempts = st.attempts.filter((a) => !(a.test === n && a.kind === 'retake' && a.status !== 'completed'));
       return { deleted: true };
+    }],
+    ['POST', /^\/api\/tests\/(\d+)\/skip-wait$/, (b, [n]) => {
+      needUser(); ownedComplete(n);
+      first(n).completedAt -= RETAKE_DAYS * DAY;
+      return { skipped: true };
     }],
     ['DELETE', /^\/api\/account$/, (b) => {
       needUser();
@@ -255,6 +301,8 @@
     try {
       await loadContent();
       // Same housekeeping the server's sweep does.
+      // Same housekeeping as the server's sweep: expired unsaved readings go, with their answers.
+      for (const s of st.sheets) if (!s.saved && s.expiresAt <= now()) { const a = st.attempts.find((x) => x.id === s.attemptId); if (a) a.answers = {}; }
       st.sheets = st.sheets.filter((s) => s.saved || s.expiresAt > now());
       for (const [m, re, fn] of routes) {
         const match = m === method && re.exec(path);

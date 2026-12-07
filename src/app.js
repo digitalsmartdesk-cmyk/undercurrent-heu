@@ -4,7 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { AppError } = require('./errors');
-const { weaveSheet } = require('./sheet');
+const { weaveReading, LEAD } = require('./sheet');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const TYPES = {
@@ -84,22 +84,26 @@ function createApp({ cfg, service, content, log = console }) {
   };
 
   // ---------- public ----------
+  // The home page may only ever show the gateway (test 1): its title and a real
+  // sample of one of its questions and the start of a reading.
+  const gateway = content.tests[0];
   const preview = (() => {
     const p = content.home.preview;
-    const t = content.tests.find((x) => x.num === p.test);
-    const qq = t.questions.find((x) => x.num === p.question);
+    const qq = gateway.questions.find((x) => x.num === p.question);
     const picks = {};
-    p.sheetPicks.forEach((l, i) => { if (t.questions[i]) picks[t.questions[i].num] = l; });
-    const partial = { questions: t.questions.filter((x) => picks[x.num]) };
+    p.sheetPicks.forEach((l, i) => { if (gateway.questions[i]) picks[gateway.questions[i].num] = l; });
+    const partial = { questions: gateway.questions.filter((x) => picks[x.num]) };
     return {
       question: { text: qq.text, options: qq.options.map((o) => ({ label: o.label, text: o.text })) },
+      questionIndex: gateway.questions.indexOf(qq),
+      total: gateway.questions.length,
       selected: p.selected,
-      sheet: weaveSheet(partial, picks),
+      sheet: `${LEAD} ${weaveReading(partial, picks)[0]}`,
     };
   })();
 
   route('GET', '/api/public', () => ({
-    tests: content.tests.map((t) => ({ num: t.num, title: t.title, blurb: content.home.blurbs?.[t.num] || '' })),
+    gateway: { num: gateway.num, title: gateway.title, total: gateway.questions.length },
     preview,
     pricePaise: cfg.pricePaise,
     billingDescriptor: cfg.billingDescriptor,
@@ -149,9 +153,11 @@ function createApp({ cfg, service, content, log = console }) {
   route('POST', '/api/orders/:id/simulate', (ctx) => ({ result: service.simulatePayment(needUser(ctx), ctx.params.id) }));
   route('GET', '/api/tests/:n', (ctx) => service.testView(needUser(ctx), num(ctx.params.n)));
   route('PUT', '/api/tests/:n/answers/:q', (ctx) => service.answer(needUser(ctx), num(ctx.params.n), num(ctx.params.q), ctx.body?.label));
-  route('GET', '/api/tests/:n/sheets', (ctx) => service.sheets(needUser(ctx), num(ctx.params.n)));
-  route('POST', '/api/sheets/:id/save', (ctx) => (service.saveSheet(needUser(ctx), num(ctx.params.id)), { saved: true }));
-  route('DELETE', '/api/sheets/:id', (ctx) => (service.deleteSheet(needUser(ctx), num(ctx.params.id)), { deleted: true }));
+  route('GET', '/api/tests/:n/reading', (ctx) => service.reading(needUser(ctx), num(ctx.params.n)));
+  route('POST', '/api/tests/:n/reading/save', (ctx) => (service.saveReading(needUser(ctx), num(ctx.params.n)), { saved: true }));
+  route('DELETE', '/api/tests/:n/reading', (ctx) => (service.deleteReading(needUser(ctx), num(ctx.params.n)), { deleted: true }));
+  route('GET', '/api/tests/:n/comparison', (ctx) => service.comparison(needUser(ctx), num(ctx.params.n)));
+  route('POST', '/api/tests/:n/skip-wait', (ctx) => (service.skipRetakeWait(needUser(ctx), num(ctx.params.n)), { skipped: true }));
   route('DELETE', '/api/account', (ctx) => {
     const userId = needUser(ctx);
     if (ctx.body?.confirm !== 'delete-everything') throw new AppError(400, 'confirm_required');

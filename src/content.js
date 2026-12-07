@@ -13,7 +13,12 @@ function validateTests(tests) {
   (tests || []).forEach((t, i) => {
     const where = `Test ${i + 1}`;
     if (t.num !== i + 1) problems.push(`${where}: "num" must be ${i + 1}.`);
-    for (const k of ['title', 'introP1', 'introP2']) if (!t[k] || typeof t[k] !== 'string') problems.push(`${where}: missing "${k}".`);
+    if (!t.title || typeof t.title !== 'string') problems.push(`${where}: missing "title".`);
+    if (!Array.isArray(t.intro) || t.intro.length === 0 || t.intro.some((p) => typeof p !== 'string' || !p)) problems.push(`${where}: "intro" must be a list of paragraphs.`);
+    // Tests 1-4 each end with a quiet line pointing to the next; the last points nowhere.
+    const last = i === (tests || []).length - 1;
+    if (last && t.quietLine) problems.push(`${where}: the last test must have no quiet line.`);
+    if (!last && (!t.quietLine || typeof t.quietLine !== 'string')) problems.push(`${where}: missing "quietLine".`);
     if (!Array.isArray(t.questions) || t.questions.length === 0) {
       problems.push(`${where}: no questions.`);
       return;

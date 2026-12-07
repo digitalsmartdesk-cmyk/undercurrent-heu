@@ -65,7 +65,7 @@ const S = {
   route: '', parts: [], error: '', busy: false,
   dob: { day: '', month: '', year: '' }, email: '',
   test: null, qIndex: 0, selected: null,
-  order: null, sheets: null, sheetIdx: 0, deleteConfirm: false,
+  order: null, reading: null, readIdx: 0, cmp: null, deleteConfirm: false,
 };
 let lastKey = '';
 let screenSeq = 0; // increments on every navigation; async work checks it before rendering
@@ -88,7 +88,7 @@ async function refreshOverview() {
 const testItem = (n) => (S.overview || []).find((t) => t.num === n);
 
 /* ---------- routing ---------- */
-const NEEDS_USER = new Set(['reflections', 'pay', 'intro', 'q', 'sheet', 'account']);
+const NEEDS_USER = new Set(['reflections', 'pay', 'intro', 'q', 'sheet', 'compare', 'account']);
 
 async function route() {
   clearInterval(pollTimer);
@@ -122,8 +122,12 @@ async function route() {
       S.selected = S.test.attempt.answers[S.qIndex + 1] || null;
     } else if (name === 'sheet') {
       loading();
-      S.sheets = await api('GET', `/api/tests/${n}/sheets`);
-      S.sheetIdx = Math.max(0, S.sheets.sheets.length - 1);
+      S.reading = await api('GET', `/api/tests/${n}/reading`);
+      // The newest reading first; after a retake that is the retake's.
+      S.readIdx = Math.max(0, S.reading.sheets.length - 1);
+    } else if (name === 'compare') {
+      loading();
+      S.cmp = await api('GET', `/api/tests/${n}/comparison`);
     }
   } catch (e) {
     if (e.status === 401) { S.session = null; return go('#/email'); }
@@ -193,9 +197,11 @@ const appnav = (on) => `<div class="apphdr">${wm}<nav class="nav" aria-label="Ma
 <button data-a="support">${ic('life')}<span>Support</span></button></nav></div>`;
 const ptop = `<div class="ptop">${wm}${supportBtn}</div>`;
 const backrow = (h, withSupport = true) => `<div class="backrow"><button class="ico-btn" data-a="nav" data-h="${h}" aria-label="Back">${ic('back')}</button>${withSupport ? supportBtn : ''}</div>`;
-const row5 = (c) => `<div class="steps" role="img" aria-label="Reflection ${c} of 5">${[1, 2, 3, 4, 5].map((n) => `<span class="${n === c ? 'on' : ''}">${glyph(n, 30)}</span>`).join('')}</div>`;
+// Quiet progress within one test only. Nothing here counts or shows other tests.
+const seg = (n, cur, label = true) => `<div class="seg"${label ? ` role="img" aria-label="Question ${cur + 1} of ${n}"` : ' aria-hidden="true"'}>${Array.from({ length: n }, (_, i) => `<i class="${i < cur ? 'f' : i === cur ? 'n' : ''}"></i>`).join('')}</div>`;
+const showWeaveTag = () => S.pub?.dev || S.pub?.previewMode;
 const devbar = () => {
-  if (S.pub?.previewMode) return '<div class="demobar">Preview · runs only in this browser · test payments · sample questions</div>';
+  if (S.pub?.previewMode) return '<div class="demobar">Preview · runs only in this browser · test payments</div>';
   if (!S.pub?.dev && !S.pub?.sample) return '';
   const bits = [];
   if (S.pub.dev) bits.push('Development build');
@@ -206,44 +212,45 @@ const devbar = () => {
 
 /* ---------- screens ---------- */
 function home() {
+  // Sells one product only: the gateway. Nothing here may mention or imply
+  // further tests (product spec, "invisible framing").
   const p = S.pub;
   const pv = p.preview;
   const opts = pv.question.options.map((o) => `<div class="o ${o.label === pv.selected ? 's' : ''}"><b>${o.label.toUpperCase()}</b>${esc(o.text)}</div>`).join('');
-  const five = p.tests.map((t) => `<div class="fc"><div class="num">0${t.num}</div><div class="gl">${glyph(t.num, 38)}</div><h3>${esc(t.title)}</h3><p>${esc(t.blurb)}</p></div>`).join('');
-  const begin = S.session?.signedIn ? 'Your reflections' : 'Begin';
+  const signedIn = S.session?.signedIn;
   const calls = p.support.map((s) => `<a class="call" href="tel:${s.number}">${ic('phone')}<div><b>${esc(s.name)}${s.note ? ` · ${esc(s.note.toLowerCase())}` : ''}</b><span>${s.number}</span></div></a>`).join('');
   return `<div class="screen">${devbar()}
-<div class="top"><div class="in">${wm}<div class="tnav"><button class="lk" data-a="scroll" data-t="how">How it works</button><button class="lk" data-a="scroll" data-t="five">The five reflections</button><button class="lk" data-a="scroll" data-t="privacy">Privacy</button><button class="btn sm" data-a="begin">${begin}</button></div></div></div>
+<div class="top"><div class="in">${wm}<div class="tnav"><button class="lk" data-a="scroll" data-t="how">How it works</button><button class="lk" data-a="scroll" data-t="looks">What it looks at</button><button class="lk" data-a="scroll" data-t="privacy">Privacy</button><button class="btn sm" data-a="begin">${signedIn ? 'Your reflections' : 'Begin'}</button></div></div></div>
 <main>
 <section class="hero"><div class="in"><div>
 <div class="eyebrow">For adults · Private · Nothing explicit</div>
 <h1>Reflect, privately, on your relationship with your <span class="hl">sexual self</span>.</h1>
-<p class="lead">Undercurrent is a set of five short written reflections for adults. You answer simple multiple-choice questions, one at a time. It gives you back a single paragraph, in your own terms. No scores, no labels, no advice, and no one else involved.</p>
-<div class="ctas"><button class="btn" data-a="begin">${S.session?.signedIn ? 'Your reflections' : 'Begin the first reflection'} ${ic('arrow')}</button><button class="btn line" data-a="scroll" data-t="how">See how it works</button></div>
+<p class="lead">Undercurrent is a short written reflection for adults. You answer twenty simple multiple-choice questions, one at a time. It gives you back a single reading, in your own terms. No scores, no labels, no advice, and no one else involved.</p>
+<div class="ctas"><button class="btn" data-a="begin">${signedIn ? 'Your reflections' : `Begin · ${inr(p.pricePaise)}`} ${ic('arrow')}</button><button class="btn line" data-a="scroll" data-t="how">See how it works</button></div>
 <div class="trust"><span class="chip">${ic('shield')}Private</span><span class="chip">${ic('mail')}Email only</span><span class="chip">${ic('nobars')}No scores</span><span class="chip">18+</span></div>
-<div class="priceline">${inr(p.pricePaise)} per reflection · pay only for the ones you take</div></div>
-<div class="pv" role="img" aria-label="Sample of a question and a reflection"><div class="sheet"><div class="lab">${glyph(1, 18)}Your reflection</div><p>${esc(pv.sheet)}</p><div class="sv"><span class="chip">${ic('save')}Save privately</span><span class="chip">${ic('trash')}Delete</span></div></div>
-<div class="qcard"><div class="dots"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i></div><div class="q">${esc(pv.question.text)}</div>${opts}</div><span class="tag">Sample</span></div>
+<div class="priceline">${inr(p.pricePaise)} · one complete reflection</div></div>
+<div class="pv" role="img" aria-label="Sample of a question and a reading"><div class="sheet"><div class="lab">${glyph(1, 18)}Your reflection</div><p>${esc(pv.sheet)}</p><div class="sv"><span class="chip">${ic('save')}Save privately</span><span class="chip">${ic('trash')}Delete</span></div></div>
+<div class="qcard">${seg(pv.total, pv.questionIndex, false)}<div class="q">${esc(pv.question.text)}</div>${opts}</div><span class="tag">Sample</span></div>
 </div></section>
 
 <section class="how" id="how"><div class="in"><div class="eyebrow">How it works</div><h2 class="sh">Three simple steps, all in private.</h2>
 <div class="steps3">
-<div class="st"><div class="n"><span>1</span>Answer</div><div class="mini" aria-hidden="true"><div class="opt2"><i></i><div class="bar w70"></div></div><div class="opt2 s"><i></i><div class="bar s w85"></div></div><div class="opt2"><i></i><div class="bar w55"></div></div></div><h3>Twenty short questions</h3><p>One at a time, four options each. Pick what sits closest to true.</p></div>
-<div class="st"><div class="n"><span>2</span>Read</div><div class="mini p" aria-hidden="true"><div class="bar w100"></div><div class="bar w92"></div><div class="bar w98"></div><div class="bar w60"></div></div><h3>One woven paragraph</h3><p>Your choices, reflected back to you as flowing prose. Not a result, a mirror.</p></div>
-<div class="st"><div class="n"><span>3</span>Keep or delete</div><div class="mini act" aria-hidden="true"><span class="ico-btn">${ic('save')}</span><span class="ico-btn">${ic('trash')}</span></div><h3>You decide what stays</h3><p>Save it privately, or delete it immediately. Delete your whole account in one tap.</p></div></div>
+<div class="st"><div class="n"><span>1</span>Answer</div><div class="mini" aria-hidden="true"><div class="opt2"><i></i><div class="bar w70"></div></div><div class="opt2 s"><i></i><div class="bar s w85"></div></div><div class="opt2"><i></i><div class="bar w55"></div></div></div><h3>Twenty short questions</h3><p>One at a time, four options each. Pick what sits closest to true, even when none is exact.</p></div>
+<div class="st"><div class="n"><span>2</span>Read</div><div class="mini p" aria-hidden="true"><div class="bar w100"></div><div class="bar w92"></div><div class="bar w98"></div><div class="bar w60"></div></div><h3>One woven reading</h3><p>Your choices, reflected back to you as flowing prose. Not a result, a mirror.</p></div>
+<div class="st"><div class="n"><span>3</span>Keep or delete</div><div class="mini act" aria-hidden="true"><span class="ico-btn">${ic('save')}</span><span class="ico-btn">${ic('trash')}</span><span class="ico-btn">${ic('redo')}</span></div><h3>You decide what stays</h3><p>Save it privately or delete it. Retake once after 14 days and see what has shifted.</p></div></div>
 <div class="nots"><div class="not">${ic('nobars')}No scores</div><div class="not">${ic('notag')}No types or labels</div><div class="not">${ic('nochat')}No advice</div><div class="not">${ic('nocmp')}No comparison with others</div></div></div></section>
 
-<section id="five"><div class="in"><div class="eyebrow">The five reflections</div><h2 class="sh">Each looks at one side of the same subject.</h2><p class="lead">Taken in order, one at a time. Each stands complete on its own.</p>
-<div class="five">${five}</div><div class="order">${ic('lock')} Reflection 2 opens after you finish 1, and so on.</div></div></section>
+<section id="looks"><div class="in"><div class="eyebrow">What it looks at</div><h2 class="sh">The whole of your relationship with this part of yourself.</h2><p class="lead">It stands complete on its own. It is about your inner life, never about acts, bodies or technique.</p>
+<div class="looks"><div class="lk4"><div class="gl">${ic('check')}</div><h3>How at ease you are</h3></div><div class="lk4"><div class="gl">${ic('clock')}</div><h3>What you learned early</h3></div><div class="lk4"><div class="gl">${ic('eyeoff')}</div><h3>The silence around it</h3></div><div class="lk4"><div class="gl">${glyph(3, 30)}</div><h3>Who you can be honest with</h3></div></div></div></section>
 
 <section class="priv" id="privacy"><div class="in"><div class="eyebrow">Privacy</div><h2 class="sh">Discreet by design, not by policy.</h2><p class="lead">The less we hold, the less there is to expose.</p>
-<div class="pg"><div class="pi">${ic('mail')}<h4>Only your email</h4><p>No name, no phone number, no password, no social login. We keep only a coded form of your email, never the address itself.</p></div>
+<div class="pg"><div class="pi">${ic('mail')}<h4>Only your email</h4><p>No name, no phone number, no password, no social login.</p></div>
 <div class="pi">${ic('receipt')}<h4>Neutral billing</h4><p>Your bank statement never names this product.</p></div>
 <div class="pi">${ic('trash')}<h4>Delete everything</h4><p>One tap removes your account and every reading, immediately.</p></div>
 <div class="pi">${ic('nobell')}<h4>Nothing sent to you</h4><p>No marketing email, no nudges, no notifications, no sharing buttons.</p></div></div></div></section>
 
-<section class="price"><div class="in"><div><div class="eyebrow">Pricing</div><div class="big">${inr(p.pricePaise)}</div><h2 class="sh mt14">Per reflection. Nothing else.</h2><p class="lead">Pay for one, take it, then decide about the next. No bundle, no subscription, no discount to push you on.</p></div>
-<div><div class="tokens" aria-hidden="true"><div class="tok f">${inr(p.pricePaise)}</div><div class="tok l">${ic('lock')}</div><div class="tok l">${ic('lock')}</div><div class="tok l">${ic('lock')}</div><div class="tok l">${ic('lock')}</div></div><p class="priceline mb26">Pay by UPI. Each reflection unlocks only after the one before it.</p><button class="btn" data-a="begin">${begin} ${ic('arrow')}</button></div></div></section>
+<section class="price"><div class="in"><div><div class="eyebrow">Pricing</div><div class="big">${inr(p.pricePaise)}</div><h2 class="sh mt14">One reflection, complete on its own.</h2><p class="lead">Pay once, take it, keep what you choose. No bundle, no subscription.</p></div>
+<div><div class="onetoken"><div class="tok f">${inr(p.pricePaise)}</div><span class="chip">${ic('receipt')}Pay by UPI</span><span class="chip">${ic('eyeoff')}Discreet billing</span></div><button class="btn" data-a="begin">${signedIn ? 'Your reflections' : 'Begin'} ${ic('arrow')}</button></div></div></section>
 
 <div class="sband"><div class="in"><div class="t">${ic('life')}<h3>If any of this brings up something difficult, you don't have to carry it alone.</h3></div>
 <div class="calls">${calls}</div></div></div>
@@ -276,21 +283,22 @@ ${S.previewLink ? `<p class="note c">Preview: no email is sent. Use this link in
 <p class="note c">${esc(S.error || 'It has expired or was already used.')}</p><button class="btn" data-a="nav" data-h="#/email">Send a new link ${ic('arrow')}</button></div></main></div>`,
 
   reflections: () => {
+    // Only tests the person has completed, plus the single next one. No locks,
+    // no counts, nothing further.
     const rows = S.overview.map((t) => {
-      let rt, cls;
-      if (t.state === 'locked') { cls = 'locked'; rt = `<span class="chip" aria-label="Locked">${ic('lock')}</span>`; }
-      else if (t.state === 'completed') {
-        cls = 'done';
+      if (t.state === 'completed') {
         const retakeActive = t.active && t.active.kind === 'retake';
-        if (retakeActive) rt = `<button class="cont" data-a="open" data-n="${t.num}">${ic('redo')}Continue retake</button>`;
-        else if (t.sheets && t.sheets.length) rt = `<button class="rd" data-a="nav" data-h="#/sheet/${t.num}">${ic('eye')}Read</button>`;
-        else rt = `<span class="chip">${ic('eyeoff')}Not kept</span>`;
-      } else if (t.state === 'in_progress') {
-        cls = 'open'; rt = `<button class="cont" data-a="open" data-n="${t.num}">Continue ${ic('arrow')}</button>`;
-      } else {
-        cls = 'open'; rt = `<button class="pay" data-a="open" data-n="${t.num}" aria-label="Pay ${inr(S.pub.pricePaise)} for reflection ${t.num}">${inr(S.pub.pricePaise)}</button>`;
+        const rt = retakeActive
+          ? `<button class="cont" data-a="open" data-n="${t.num}">${ic('redo')}Continue retake</button>`
+          : t.reading.kept
+            ? `<button class="rd" data-a="nav" data-h="#/sheet/${t.num}">${ic('eye')}Read</button>`
+            : `<span class="chip">${ic('eyeoff')}Deleted</span>`;
+        return `<div class="rc done"><div class="gl">${ic('check')}</div><div class="bd"><h3>${esc(t.title)}</h3></div><div class="rt">${rt}</div></div>`;
       }
-      return `<div class="rc ${cls}"><div class="gl">${t.state === 'completed' ? ic('check') : glyph(t.num, 36)}</div><div class="bd"><div class="k">Reflection ${t.num}</div><h3>${esc(t.title)}</h3>${t.state === 'locked' ? '' : `<p>${esc(t.blurb)}</p>`}</div><div class="rt">${rt}</div></div>`;
+      const rt = t.state === 'in_progress'
+        ? `<button class="pay" data-a="open" data-n="${t.num}">${t.active.answered ? 'Continue' : 'Begin'}</button>`
+        : `<button class="pay" data-a="open" data-n="${t.num}" aria-label="Pay ${inr(t.pricePaise)} for ${esc(t.title)}">${inr(t.pricePaise)}</button>`;
+      return `<div class="rc open"><div class="gl">${glyph(t.num, 36)}</div><div class="bd"><h3>${esc(t.title)}</h3></div><div class="rt">${rt}</div></div>`;
     }).join('');
     return `<div class="screen">${appnav('list')}<main class="wrap"><h1 class="lh" tabindex="-1">Your reflections</h1>${err()}${rows}</main></div>`;
   },
@@ -317,53 +325,71 @@ ${err()}<div class="acts">${actions}</div></main></div>`;
   intro: () => {
     const t = S.test;
     const started = Object.keys(t.attempt.answers).length > 0;
-    return `<div class="screen">${ptop}<main class="pwrap">${row5(t.num)}<div class="bigglyph">${glyph(t.num, 96)}</div><h1 class="ptitle" tabindex="-1">${esc(t.title)}</h1>
+    return `<div class="screen">${ptop}<main class="pwrap"><div class="bigglyph">${glyph(t.num, 96)}</div><h1 class="ptitle" tabindex="-1">${esc(t.title)}</h1>
 <div class="chips center-c"><span class="chip">${ic('list')}${t.total} questions</span><span class="chip">${ic('nobars')}No score</span><span class="chip">18+</span>${t.attempt.kind === 'retake' ? `<span class="chip">${ic('redo')}Retake</span>` : ''}</div>
-<details class="about"><summary>${ic('info')}About this reflection</summary><p>${esc(t.introP1)}</p><p>${esc(t.introP2)}</p></details>
+<details class="about"><summary>${ic('info')}About this reflection</summary>${t.intro.map((p) => `<p>${esc(p)}</p>`).join('')}</details>
 <div class="go"><button class="btn" data-a="nav" data-h="#/q/${t.num}">${started ? 'Continue' : 'Begin'} ${ic('arrow')}</button></div></main></div>`;
   },
 
   q: () => {
     const t = S.test;
     const q = t.questions[S.qIndex];
-    const n = t.total;
-    const dots = t.questions.map((_, i) => `<span class="dot ${i < S.qIndex ? 'full' : i === S.qIndex ? 'now' : ''}"></span>`).join('');
     const opts = q.options.map((o) => `<button class="opt ${S.selected === o.label ? 'sel' : ''}" data-a="opt" data-l="${o.label}" aria-pressed="${S.selected === o.label}"><span class="l">${o.label}</span>${esc(o.text)}</button>`).join('');
-    const last = S.qIndex + 1 >= n;
-    return `<div class="screen">${ptop}<main class="pwrap"><div class="dots" role="img" aria-label="Question ${q.num} of ${n}">${dots}</div><h1 class="qtext" tabindex="-1">${esc(q.text)}</h1><div class="opts" role="group" aria-label="Options">${opts}</div>${err()}<div class="go"><button class="btn" data-a="next" ${S.selected && !S.busy ? '' : 'disabled'}>${last ? 'See reflection' : 'Continue'} ${ic('arrow')}</button></div></main></div>`;
+    const last = S.qIndex + 1 >= t.total;
+    return `<div class="screen">${ptop}<main class="pwrap">${seg(t.total, S.qIndex)}<h1 class="qtext" tabindex="-1">${esc(q.text)}</h1><div class="opts" role="group" aria-label="Options">${opts}</div>${err()}<div class="go"><button class="btn" data-a="next" ${S.selected && !S.busy ? '' : 'disabled'}>${last ? 'See reflection' : 'Continue'} ${ic('arrow')}</button></div></main></div>`;
   },
 
   sheet: () => {
-    const d = S.sheets;
-    const s = d.sheets[S.sheetIdx];
-    if (!s) {
-      return `<div class="screen">${ptop}<main class="pwrap"><div class="bigglyph">${glyph(d.num, 72)}</div><h1 class="ptitle" tabindex="-1">${esc(d.title)}</h1><p class="quiet">This reflection was not kept.</p><div class="acts"><button class="btn" data-a="nav" data-h="#/reflections">${ic('list')}Reflections</button></div></main></div>`;
+    const d = S.reading;
+    if (!d.kept) {
+      return `<div class="screen">${ptop}<main class="pwrap"><div class="bigglyph">${glyph(d.num, 72)}</div><h1 class="ptitle" tabindex="-1">${esc(d.title)}</h1><p class="quiet">This reading was deleted.</p><div class="acts"><button class="btn" data-a="nav" data-h="#/reflections">${ic('list')}Reflections</button></div></main></div>`;
     }
-    const sw = d.sheets.length > 1 ? `<div class="sheet-switch">${d.sheets.map((x, i) => `<button data-a="sheet-idx" data-i="${i}" class="${i === S.sheetIdx ? 'on' : ''}">${x.kind === 'retake' ? 'Retake' : 'First time'}</button>`).join('')}</div>` : '';
-    const keepNote = s.saved ? '' : `<p class="note c">Not saved. Unless you save it, this reflection is removed after ${S.pub.unsavedSheetTtlHours} hours.</p>`;
-    return `<div class="screen">${ptop}<main class="pwrap"><div class="bigglyph">${glyph(d.num, 72)}</div><h1 class="ptitle" tabindex="-1">${esc(d.title)}</h1>${sw}<div class="ripple">${glyph(1, 28)}</div><p class="sheetp">${esc(s.text)}</p>${d.quietLine ? `<p class="quiet">${esc(d.quietLine)}</p>` : ''}
-${keepNote}${err()}<div class="acts"><button class="btn line" data-a="save" ${s.saved ? 'disabled' : ''}>${ic(s.saved ? 'check' : 'save')}${s.saved ? 'Saved' : 'Save privately'}</button><button class="btn line" data-a="del-sheet">${ic('trash')}Delete</button><button class="btn" data-a="nav" data-h="#/reflections">${ic('list')}Reflections</button></div></main></div>`;
+    const s = d.sheets[S.readIdx];
+    const sw = d.sheets.length > 1 ? `<div class="sheet-switch">${d.sheets.map((x, i) => `<button data-a="read-idx" data-i="${i}" class="${i === S.readIdx ? 'on' : ''}">${x.kind === 'retake' ? 'Second time' : 'First time'}</button>`).join('')}</div>` : '';
+    const door = d.next
+      ? `<div class="door"><button class="btn" data-a="door">${esc(d.next.title)}${d.next.state === 'in_progress' ? '' : ` · ${inr(d.next.pricePaise)}`} ${ic('arrow')}</button></div>`
+      : '';
+    const keepNote = d.saved ? '' : `<p class="note c">Not saved. Unless you save it, this reading is removed after ${S.pub.unsavedSheetTtlHours} hours, and with it the retake.</p>`;
+    return `<div class="screen">${ptop}<main class="pwrap"><div class="bigglyph">${glyph(d.num, 72)}</div><h1 class="ptitle" tabindex="-1">${esc(d.title)}</h1>${sw}<div class="ripple">${glyph(1, 28)}</div>
+<p class="lead2">${esc(d.lead)}</p>${s.paragraphs.map((p) => `<p class="sheetp">${esc(p)}</p>`).join('')}${showWeaveTag() ? '<span class="demotag">Weave: first cut</span>' : ''}
+${d.quietLine ? `<p class="quiet">${esc(d.quietLine)}</p>${door}` : ''}
+${keepNote}${err()}<div class="acts">${d.canCompare ? `<button class="btn line" data-a="nav" data-h="#/compare/${d.num}">${ic('nocmp')}Compare</button>` : ''}<button class="btn line" data-a="save" ${d.saved ? 'disabled' : ''}>${ic(d.saved ? 'check' : 'save')}${d.saved ? 'Saved' : 'Save privately'}</button><button class="btn line" data-a="del-reading">${ic('trash')}Delete</button><button class="btn" data-a="nav" data-h="#/reflections">${ic('list')}Reflections</button></div></main></div>`;
+  },
+
+  compare: () => {
+    const c = S.cmp;
+    const rows = c.rows.map((r) => `<div class="shift"><div class="qq">${esc(r.question)}</div><div class="tt"><em>Then</em><b>${esc(r.then)}</b></div><div class="tt"><em>Now</em><b>${esc(r.now)}</b></div></div>`).join('');
+    return `<div class="screen">${ptop}<main class="pwrap"><div class="bigglyph">${glyph(c.num, 72)}</div><h1 class="ptitle" tabindex="-1">${esc(c.title)}</h1><p class="lead2">Two attempts, side by side.</p>
+<div class="cmpwrap"><div class="cmpdots" role="img" aria-label="${c.unchanged} unchanged, ${c.shifted} shifted">${c.marks.map((m) => `<i class="${m === 'shifted' ? 's' : ''}"></i>`).join('')}</div>
+<div class="legend"><span><i></i><b>${c.unchanged}</b> Unchanged</span><span><i class="s"></i><b>${c.shifted}</b> Shifted</span></div></div>
+${c.shifted ? `<details class="about"><summary>${ic('list')}What shifted</summary>${rows}</details>` : '<p class="quiet">Every answer stayed where it was.</p>'}
+<div class="acts"><button class="btn line" data-a="nav" data-h="#/sheet/${c.num}">${ic('eye')}Read the new reading</button><button class="btn" data-a="nav" data-h="#/reflections">${ic('list')}Reflections</button></div></main></div>`;
   },
 
   account: () => {
-    const now = Date.now();
-    const tiles = S.overview.map((t) => {
-      let st, rt = '';
-      if (t.state === 'completed') {
-        st = t.sheets && t.sheets.length ? `<button class="rd" data-a="nav" data-h="#/sheet/${t.num}">${ic('eye')}Read</button>` : `<span class="st2">${ic('eyeoff')}Not kept</span>`;
-        const r = t.retake;
-        if (r.status === 'completed') rt = `<span class="st2">${ic('redo')}Retaken</span>`;
-        else if (r.status !== 'unused') rt = `<button class="retake" data-a="open" data-n="${t.num}">${ic('redo')}Continue retake</button>`;
-        else if (now >= r.availableAt) rt = `<button class="retake" data-a="open" data-n="${t.num}">${ic('redo')}Retake${r.pricePaise ? ` · ${inr(r.pricePaise)}` : ''}</button>`;
-        else rt = `<span class="st2">${ic('redo')}Retake from ${day(r.availableAt)}</span>`;
-      } else if (t.state === 'locked') st = `<span class="st2" aria-label="Locked">${ic('lock')}</span>`;
-      else st = `<span class="st2" aria-label="Not taken yet">${ic('minus')}</span>`;
-      return `<div class="tile ${t.state === 'completed' ? 'done' : t.state === 'locked' ? 'locked' : ''}">${glyph(t.num, 52)}<h4>${esc(t.title)}</h4>${st}${rt}</div>`;
+    // Owned tests only. No placeholders for anything not yet reached.
+    const owned = S.overview.filter((t) => t.state === 'completed');
+    const tiles = owned.map((t) => {
+      let st;
+      const r = t.retake;
+      if (!t.reading.kept) st = `<span class="st2">${ic('eyeoff')}Deleted</span>`;
+      else {
+        const read = `<button class="rd" data-a="nav" data-h="#/sheet/${t.num}">${ic('eye')}Read</button>`;
+        if (t.canCompare) st = `<div class="acts2">${read}<button class="rd" data-a="nav" data-h="#/compare/${t.num}">${ic('nocmp')}Compare</button></div>`;
+        else if (r.status === 'in_progress') st = `<div class="acts2">${read}<button class="rd" data-a="open" data-n="${t.num}">${ic('redo')}Continue retake</button></div>`;
+        else if (r.status === 'available') st = `<div class="acts2">${read}<button class="rd" data-a="open" data-n="${t.num}">${ic('redo')}Retake</button></div>`;
+        else {
+          st = `<div class="acts2">${read}</div><span class="st2">${ic('clock')}Retake from ${day(r.availableAt)}</span>`;
+          if (S.pub.dev || S.pub.previewMode) st += `<button class="linkbtn" data-a="skip14" data-n="${t.num}">${S.pub.previewMode ? 'Preview' : 'Development'}: skip 14 days</button>`;
+        }
+      }
+      return `<div class="tile done">${glyph(t.num, 52)}<h4>${esc(t.title)}</h4>${st}</div>`;
     }).join('');
+    const body = tiles ? `<div class="grid">${tiles}</div>` : `<div class="empty">${glyph(1, 56)}<p>Nothing here yet.</p></div>`;
     const del = S.deleteConfirm
-      ? `<p class="note c">This removes your account, every reflection and any unfinished answers, immediately and permanently.</p><button class="btn sandfill" data-a="del-all-yes" ${S.busy ? 'disabled' : ''}>${ic('trash')}Delete forever</button><button class="btn line" data-a="del-all-no">Cancel</button>`
+      ? `<p class="note c">This removes your account, every reading and any unfinished answers, immediately and permanently.</p><button class="btn sandfill" data-a="del-all-yes" ${S.busy ? 'disabled' : ''}>${ic('trash')}Delete forever</button><button class="btn line" data-a="del-all-no">Cancel</button>`
       : `<button class="btn sand" data-a="del-all">${ic('trash')}Delete all data</button>`;
-    return `<div class="screen">${appnav('account')}<main class="wrap"><h1 class="lh" tabindex="-1">Account</h1><div class="grid">${tiles}</div>${err()}<div class="danger">${del}</div>
+    return `<div class="screen">${appnav('account')}<main class="wrap"><h1 class="lh" tabindex="-1">Account</h1>${body}${err()}<div class="danger">${del}</div>
 <div class="acct-foot"><button class="linkbtn" data-a="signout">Sign out</button></div></main></div>`;
   },
 
@@ -428,22 +454,28 @@ const A = {
   }),
   opt: (el) => { S.selected = el.dataset.l; render(); },
   next: () => submitAnswer(),
-  'sheet-idx': (el) => { S.sheetIdx = Number(el.dataset.i); render(); },
+  'read-idx': (el) => { S.readIdx = Number(el.dataset.i); render(); },
+  door: () => {
+    const nx = S.reading.next;
+    go(nx.state === 'in_progress' ? `#/intro/${nx.num}` : `#/pay/${nx.num}`);
+  },
   save: () => busy(async () => {
-    const s = S.sheets.sheets[S.sheetIdx];
-    await api('POST', `/api/sheets/${s.attemptId}/save`);
-    s.saved = true;
+    await api('POST', `/api/tests/${S.reading.num}/reading/save`);
+    S.reading.saved = true;
   }),
-  'del-sheet': () => busy(async () => {
-    const s = S.sheets.sheets[S.sheetIdx];
-    await api('DELETE', `/api/sheets/${s.attemptId}`);
+  'del-reading': () => busy(async () => {
+    await api('DELETE', `/api/tests/${S.reading.num}/reading`);
     go('#/reflections');
+  }),
+  skip14: (el) => busy(async () => {
+    await api('POST', `/api/tests/${el.dataset.n}/skip-wait`);
+    await refreshOverview();
   }),
   'del-all': () => { S.deleteConfirm = true; render(); },
   'del-all-no': () => { S.deleteConfirm = false; render(); },
   'del-all-yes': () => busy(async () => {
     await api('DELETE', '/api/account', { confirm: 'delete-everything' });
-    S.session = null; S.overview = null; S.sheets = null; S.test = null;
+    S.session = null; S.overview = null; S.reading = null; S.cmp = null; S.test = null;
     go('#/deleted');
   }),
   signout: () => busy(async () => {
@@ -460,7 +492,7 @@ function submitAnswer() {
   busy(async () => {
     const r = await api('PUT', `/api/tests/${t.num}/answers/${q.num}`, { label: S.selected });
     t.attempt.answers[q.num] = S.selected;
-    if (r.done) return go(`#/sheet/${t.num}`);
+    if (r.done) return go(r.kind === 'retake' ? `#/compare/${t.num}` : `#/sheet/${t.num}`);
     S.qIndex += 1;
     S.selected = t.attempt.answers[S.qIndex + 1] || null;
   });

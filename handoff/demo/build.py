@@ -1,8 +1,7 @@
-"""Rebuild demo/index.html from src/ (single self-contained file, as published).
-Run from this folder:  python3 build.py
-"""
+"""Rebuild index.html from src/ (single self-contained file, as published).  python3 build.py"""
 import pathlib
-r = pathlib.Path(__file__).parent / 'src'
+here = pathlib.Path(__file__).parent
+r = here / 'src' if (here / 'src').exists() else here
 tests, css, logic = (r/'tests.js').read_text(), (r/'style.css').read_text(), (r/'logic.js').read_text()
 html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -27,5 +26,5 @@ html = f"""<!DOCTYPE html>
 </script>
 </body>
 </html>"""
-(pathlib.Path(__file__).parent / 'index.html').write_text(html, encoding='utf-8')
+(here / 'index.html').write_text(html, encoding='utf-8')
 print('wrote index.html', len(html), 'bytes')

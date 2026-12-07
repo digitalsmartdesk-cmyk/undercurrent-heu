@@ -1,11 +1,12 @@
 'use strict';
-// Domain rules. Everything that decides what a person may do lives here, on the
-// server: the age gate outcome, the strict test sequence, payment before
-// questions, one retake after the waiting period, and hard deletion.
+// Domain rules. Everything that decides what a person may do or see lives here,
+// on the server: the age gate outcome, the strict test sequence and the rule that
+// nothing ahead is revealed, payment before questions, one retake after the
+// waiting period with its comparison, and hard deletion.
 
 const { tx } = require('./db');
 const { checkAge } = require('./agegate');
-const { weaveSheet } = require('./sheet');
+const { weaveReading, compareAttempts, LEAD } = require('./sheet');
 const { randomToken, sha256, randomId, normalizeEmail } = require('./crypto');
 const { LABELS } = require('./content');
 const { AppError } = require('./errors');
@@ -16,11 +17,6 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function createService({ db, cfg, cryptoBox, content, payments, mailer, now = () => Date.now(), log = console }) {
   const tests = content.tests;
-  const testByNum = (n) => {
-    const t = tests.find((x) => x.num === n);
-    if (!t) throw new AppError(404, 'not_found');
-    return t;
-  };
   const q = (sql) => db.prepare(sql);
   const linkLimiter = new Map(); // emailHash -> [timestamps]; in memory, never persisted
 
@@ -109,13 +105,24 @@ function createService({ db, cfg, cryptoBox, content, payments, mailer, now = ()
   }
 
   // ---------- tests and sequence ----------
+  // "Invisible framing": a person is only ever shown the tests they have
+  // completed plus the single next one. Anything further does not exist for
+  // them: every endpoint answers 404 for it, with no title and no hint.
   const attemptsFor = (userId, n) => q(`SELECT * FROM attempts WHERE user_id = ? AND test_num = ? ORDER BY id`).all(userId, n);
   const firstAttempt = (userId, n) => q(`SELECT * FROM attempts WHERE user_id = ? AND test_num = ? AND kind = 'first'`).get(userId, n);
+  const isComplete = (userId, n) => firstAttempt(userId, n)?.status === 'completed';
 
-  function isUnlocked(userId, n) {
-    if (n === 1) return true;
-    const prev = firstAttempt(userId, n - 1);
-    return !!prev && prev.status === 'completed';
+  // The number of the next test this person may buy, or null when all are done.
+  function nextTestNum(userId) {
+    for (const t of tests) if (!isComplete(userId, t.num)) return t.num;
+    return null;
+  }
+
+  function visibleTest(userId, n) {
+    const t = tests.find((x) => x.num === n);
+    if (!t) throw new AppError(404, 'not_found');
+    if (!isComplete(userId, n) && nextTestNum(userId) !== n) throw new AppError(404, 'not_found');
+    return t;
   }
 
   function activeAttempt(userId, n) {
@@ -126,58 +133,71 @@ function createService({ db, cfg, cryptoBox, content, payments, mailer, now = ()
     return q(`SELECT COUNT(*) AS c FROM answers WHERE attempt_id = ?`).get(attemptId).c;
   }
 
-  function sheetMeta(userId, n) {
-    return q(
-      `SELECT s.attempt_id, a.kind, s.saved, s.expires_at, s.created_at FROM sheets s JOIN attempts a ON a.id = s.attempt_id
-       WHERE a.user_id = ? AND a.test_num = ? AND (s.expires_at IS NULL OR s.expires_at > ?) ORDER BY s.attempt_id`
-    ).all(userId, n, now()).map((r) => ({ attemptId: r.attempt_id, kind: r.kind, saved: !!r.saved, expiresAt: r.expires_at }));
+  const liveSheet = (attemptId) =>
+    q(`SELECT * FROM sheets WHERE attempt_id = ? AND (saved = 1 OR expires_at > ?)`).get(attemptId, now());
+
+  // The reading of a test is "kept" while the first attempt's sheet exists.
+  // Once deleted (or expired unsaved), the test stays complete and the next
+  // test stays open, but no retake or comparison is offered (owner decision).
+  function readingState(userId, n) {
+    const first = firstAttempt(userId, n);
+    const retake = attemptsFor(userId, n).find((a) => a.kind === 'retake');
+    const firstSheet = first && first.status === 'completed' ? liveSheet(first.id) : null;
+    const retakeSheet = retake && retake.status === 'completed' ? liveSheet(retake.id) : null;
+    return { first, retake, firstSheet, retakeSheet };
+  }
+
+  function retakeInfo(userId, n) {
+    const { first, retake, firstSheet } = readingState(userId, n);
+    const availableAt = first.completed_at + cfg.retakeAfterDays * DAY;
+    let status;
+    if (retake) status = retake.status === 'completed' ? 'completed' : 'in_progress';
+    else if (!firstSheet) status = 'unavailable';
+    else status = now() >= availableAt ? 'available' : 'waiting';
+    return { status, availableAt };
   }
 
   function overview(userId) {
-    return tests.map((t) => {
+    const out = [];
+    for (const t of tests) {
       const n = t.num;
-      const first = firstAttempt(userId, n);
-      const unlocked = isUnlocked(userId, n);
-      const active = activeAttempt(userId, n);
-      let state;
-      if (!first) state = unlocked ? 'available' : 'locked';
-      else if (first.status !== 'completed') state = first.status;
-      else state = 'completed';
-
-      const item = { num: n, title: t.title, state, total: t.questions.length };
-      if (state !== 'locked') item.blurb = content.home.blurbs?.[n] || '';
-      if (state === 'available') item.pricePaise = cfg.pricePaise;
-      if (active) item.active = { kind: active.kind, status: active.status, answered: answeredCount(active.id) };
-      if (state === 'completed') {
-        const retake = attemptsFor(userId, n).find((a) => a.kind === 'retake');
-        item.sheets = sheetMeta(userId, n);
-        item.retake = {
-          availableAt: first.completed_at + cfg.retakeAfterDays * DAY,
-          status: retake ? retake.status : 'unused',
-          pricePaise: cfg.retakePricePaise,
-        };
+      if (isComplete(userId, n)) {
+        const r = readingState(userId, n);
+        const item = { num: n, title: t.title, state: 'completed', total: t.questions.length };
+        item.reading = r.firstSheet ? { kept: true, saved: !!r.firstSheet.saved, expiresAt: r.firstSheet.expires_at } : { kept: false };
+        item.retake = retakeInfo(userId, n);
+        item.canCompare = !!(r.firstSheet && r.retakeSheet);
+        const active = activeAttempt(userId, n);
+        if (active) item.active = { kind: active.kind, status: active.status, answered: answeredCount(active.id) };
+        out.push(item);
+        continue;
       }
-      return item;
-    });
+      // The single next test, then stop: nothing beyond it is mentioned.
+      const first = firstAttempt(userId, n);
+      const item = { num: n, title: t.title, state: first ? first.status : 'available', total: t.questions.length, pricePaise: cfg.pricePaise };
+      if (first) item.active = { kind: 'first', status: first.status, answered: answeredCount(first.id) };
+      out.push(item);
+      break;
+    }
+    return out;
   }
 
   // Starts (or resumes) the next attempt at test n and, if it costs money,
   // returns the open payment order for it.
   async function purchase(userId, n) {
-    testByNum(n);
     const plan = tx(db, () => {
-      if (!isUnlocked(userId, n)) throw new AppError(409, 'locked', 'This reflection opens after the one before it.');
+      visibleTest(userId, n);
       let attempt = activeAttempt(userId, n);
       if (!attempt) {
-        const first = firstAttempt(userId, n);
         let kind = 'first';
         let price = cfg.pricePaise;
-        if (first) {
-          const used = attemptsFor(userId, n).some((a) => a.kind === 'retake');
-          if (used) throw new AppError(409, 'no_retake', 'This reflection has already been retaken.');
-          if (now() < first.completed_at + cfg.retakeAfterDays * DAY) throw new AppError(409, 'retake_not_yet', 'The retake is not open yet.');
+        if (isComplete(userId, n)) {
+          const r = retakeInfo(userId, n);
+          if (r.status === 'completed') throw new AppError(409, 'no_retake', 'This reflection has already been retaken.');
+          if (r.status === 'unavailable') throw new AppError(409, 'no_retake', 'This reading was deleted, so there is no retake.');
+          if (r.status === 'waiting') throw new AppError(409, 'retake_not_yet', 'The retake opens 14 days after your first attempt.');
           kind = 'retake';
-          price = cfg.retakePricePaise;
+          price = cfg.retakePricePaise; // included in the original ₹99 by default
         }
         const status = price > 0 ? 'awaiting_payment' : 'in_progress';
         const r = q(`INSERT INTO attempts (user_id, test_num, kind, status, created_at, paid_at) VALUES (?, ?, ?, ?, ?, ?)`).run(
@@ -213,7 +233,7 @@ function createService({ db, cfg, cryptoBox, content, payments, mailer, now = ()
         throw new AppError(502, 'payment_unavailable', 'Payment is not available right now. Please try again in a moment.');
       }
     }
-    return { status: plan.attempt.status, order: plan.order ? orderView(plan.order) : null };
+    return { status: plan.attempt.status, kind: plan.attempt.kind, order: plan.order ? orderView(plan.order) : null };
   }
 
   function orderView(o) {
@@ -290,23 +310,28 @@ function createService({ db, cfg, cryptoBox, content, payments, mailer, now = ()
   }
 
   // ---------- questions ----------
+  const labelsOf = (attemptId) => {
+    const out = {};
+    for (const r of q(`SELECT q_num, label_enc FROM answers WHERE attempt_id = ?`).all(attemptId)) out[r.q_num] = cryptoBox.decrypt(r.label_enc);
+    return out;
+  };
+
   function testView(userId, n) {
-    const t = testByNum(n);
+    const t = visibleTest(userId, n);
     const attempts = attemptsFor(userId, n);
     const active = attempts.find((a) => a.status === 'in_progress');
     if (!active && !attempts.some((a) => a.status === 'completed')) throw new AppError(403, 'not_entitled');
-    const view = { num: t.num, title: t.title, introP1: t.introP1, introP2: t.introP2, quietLine: t.quietLine ?? null, total: t.questions.length };
+    const view = { num: t.num, title: t.title, intro: t.intro, total: t.questions.length };
     if (active) {
-      const answers = {};
-      for (const r of q(`SELECT q_num, label_enc FROM answers WHERE attempt_id = ?`).all(active.id)) answers[r.q_num] = cryptoBox.decrypt(r.label_enc);
-      view.attempt = { kind: active.kind, answers };
+      view.attempt = { kind: active.kind, answers: labelsOf(active.id) };
       view.questions = t.questions.map((x) => ({ num: x.num, text: x.text, options: x.options.map((o) => ({ label: o.label, text: o.text })) }));
     }
     return view;
   }
 
   function answer(userId, n, qNum, label) {
-    const t = testByNum(n);
+    const t = tests.find((x) => x.num === n);
+    if (!t) throw new AppError(404, 'not_found');
     if (!LABELS.includes(label)) throw new AppError(400, 'invalid_answer');
     return tx(db, () => {
       const a = q(`SELECT * FROM attempts WHERE user_id = ? AND test_num = ? AND status = 'in_progress'`).get(userId, n);
@@ -317,48 +342,90 @@ function createService({ db, cfg, cryptoBox, content, payments, mailer, now = ()
       const answered = answeredCount(a.id);
       if (answered < t.questions.length) return { done: false, answered };
 
-      const labels = {};
-      for (const r of q(`SELECT q_num, label_enc FROM answers WHERE attempt_id = ?`).all(a.id)) labels[r.q_num] = cryptoBox.decrypt(r.label_enc);
-      const body = weaveSheet(t, labels);
-      q(`INSERT INTO sheets (attempt_id, body_enc, saved, created_at, expires_at) VALUES (?, ?, 0, ?, ?)`).run(
-        a.id, cryptoBox.encrypt(body), now(), now() + cfg.unsavedSheetTtlHours * 60 * 60 * 1000
+      const paragraphs = weaveReading(t, labelsOf(a.id));
+      // A retake's reading follows the first reading: saved if that was saved.
+      let saved = 0;
+      if (a.kind === 'retake') {
+        const first = firstAttempt(userId, n);
+        saved = liveSheet(first.id)?.saved ? 1 : 0;
+      }
+      q(`INSERT INTO sheets (attempt_id, body_enc, saved, created_at, expires_at) VALUES (?, ?, ?, ?, ?)`).run(
+        a.id, cryptoBox.encrypt(JSON.stringify(paragraphs)), saved, now(), saved ? null : now() + cfg.unsavedSheetTtlHours * 60 * 60 * 1000
       );
-      // The individual answers are no longer needed once the sheet exists.
-      q(`DELETE FROM answers WHERE attempt_id = ?`).run(a.id);
+      // The answers are kept (encrypted) only while the reading is kept: the
+      // retake's comparison needs them. They go when the reading goes.
       q(`UPDATE attempts SET status = 'completed', completed_at = ? WHERE id = ?`).run(now(), a.id);
-      return { done: true, attemptId: a.id };
+      return { done: true, kind: a.kind };
     });
   }
 
-  // ---------- sheets ----------
-  function sheets(userId, n) {
-    const t = testByNum(n);
-    const rows = q(
-      `SELECT s.*, a.kind FROM sheets s JOIN attempts a ON a.id = s.attempt_id
-       WHERE a.user_id = ? AND a.test_num = ? AND (s.expires_at IS NULL OR s.expires_at > ?) ORDER BY s.attempt_id`
-    ).all(userId, n, now());
-    return {
-      num: t.num,
-      title: t.title,
-      quietLine: t.quietLine ?? null,
-      sheets: rows.map((r) => ({ attemptId: r.attempt_id, kind: r.kind, text: cryptoBox.decrypt(r.body_enc), saved: !!r.saved, expiresAt: r.expires_at })),
+  // ---------- readings ----------
+  const readParagraphs = (sheet) => {
+    const text = cryptoBox.decrypt(sheet.body_enc);
+    try { return JSON.parse(text); } catch { return [text]; }
+  };
+
+  function ownedCompleteTest(userId, n) {
+    const t = visibleTest(userId, n);
+    if (!isComplete(userId, n)) throw new AppError(404, 'not_found');
+    return t;
+  }
+
+  function reading(userId, n) {
+    const t = ownedCompleteTest(userId, n);
+    const r = readingState(userId, n);
+    const sheets = [];
+    if (r.firstSheet) sheets.push({ kind: 'first', paragraphs: readParagraphs(r.firstSheet) });
+    if (r.retakeSheet) sheets.push({ kind: 'retake', paragraphs: readParagraphs(r.retakeSheet) });
+    const view = {
+      num: t.num, title: t.title, lead: LEAD, quietLine: t.quietLine ?? null,
+      kept: !!r.firstSheet, saved: !!r.firstSheet?.saved, expiresAt: r.firstSheet?.expires_at ?? null,
+      sheets, canCompare: !!(r.firstSheet && r.retakeSheet),
     };
+    // The one door, under tests that have a quiet line, to the test that line
+    // points to. Shown only while that test is still to be taken.
+    const nt = tests.find((x) => x.num === n + 1);
+    if (t.quietLine && nt && nextTestNum(userId) === nt.num) {
+      const f = firstAttempt(userId, nt.num);
+      view.next = { num: nt.num, title: nt.title, pricePaise: cfg.pricePaise, state: f ? f.status : 'available' };
+    }
+    return view;
   }
 
-  function ownSheet(userId, attemptId) {
-    const r = q(`SELECT s.attempt_id FROM sheets s JOIN attempts a ON a.id = s.attempt_id WHERE s.attempt_id = ? AND a.user_id = ?`).get(Number(attemptId), userId);
-    if (!r) throw new AppError(404, 'not_found');
-    return r;
+  function comparison(userId, n) {
+    const t = ownedCompleteTest(userId, n);
+    const r = readingState(userId, n);
+    if (!r.firstSheet || !r.retakeSheet) throw new AppError(404, 'not_found');
+    return { num: t.num, title: t.title, ...compareAttempts(t, labelsOf(r.first.id), labelsOf(r.retake.id)) };
   }
 
-  function saveSheet(userId, attemptId) {
-    ownSheet(userId, attemptId);
-    q(`UPDATE sheets SET saved = 1, expires_at = NULL WHERE attempt_id = ?`).run(Number(attemptId));
+  function saveReading(userId, n) {
+    ownedCompleteTest(userId, n);
+    const r = readingState(userId, n);
+    if (!r.firstSheet) throw new AppError(404, 'not_found');
+    q(`UPDATE sheets SET saved = 1, expires_at = NULL WHERE attempt_id IN (SELECT id FROM attempts WHERE user_id = ? AND test_num = ?)`).run(userId, n);
   }
 
-  function deleteSheet(userId, attemptId) {
-    ownSheet(userId, attemptId);
-    q(`DELETE FROM sheets WHERE attempt_id = ?`).run(Number(attemptId));
+  // Hard delete of every reading and answer of this test. The test stays
+  // complete; an unfinished retake goes too, since it could never be compared.
+  function deleteReading(userId, n) {
+    ownedCompleteTest(userId, n);
+    tx(db, () => {
+      const ids = q(`SELECT id FROM attempts WHERE user_id = ? AND test_num = ?`).all(userId, n).map((a) => a.id);
+      for (const id of ids) {
+        q(`DELETE FROM sheets WHERE attempt_id = ?`).run(id);
+        q(`DELETE FROM answers WHERE attempt_id = ?`).run(id);
+      }
+      q(`DELETE FROM attempts WHERE user_id = ? AND test_num = ? AND kind = 'retake' AND status != 'completed'`).run(userId, n);
+    });
+  }
+
+  // Development and preview only: moves the first attempt back in time so the
+  // retake can be tried without waiting 14 days.
+  function skipRetakeWait(userId, n) {
+    if (cfg.production) throw new AppError(404, 'not_found');
+    ownedCompleteTest(userId, n);
+    q(`UPDATE attempts SET completed_at = completed_at - ? WHERE user_id = ? AND test_num = ? AND kind = 'first'`).run(cfg.retakeAfterDays * DAY, userId, n);
   }
 
   // ---------- account ----------
@@ -377,7 +444,13 @@ function createService({ db, cfg, cryptoBox, content, payments, mailer, now = ()
 
   function purgeExpired() {
     const t = now();
-    q(`DELETE FROM sheets WHERE saved = 0 AND expires_at IS NOT NULL AND expires_at <= ?`).run(t);
+    tx(db, () => {
+      const expired = q(`SELECT attempt_id FROM sheets WHERE saved = 0 AND expires_at IS NOT NULL AND expires_at <= ?`).all(t);
+      for (const { attempt_id: id } of expired) {
+        q(`DELETE FROM sheets WHERE attempt_id = ?`).run(id);
+        q(`DELETE FROM answers WHERE attempt_id = ?`).run(id);
+      }
+    });
     q(`DELETE FROM sessions WHERE expires_at <= ?`).run(t);
     q(`DELETE FROM login_tokens WHERE expires_at <= ?`).run(t - DAY);
     q(`UPDATE payment_orders SET status = 'closed' WHERE status = 'created' AND expires_at <= ?`).run(t - DAY);
@@ -387,7 +460,7 @@ function createService({ db, cfg, cryptoBox, content, payments, mailer, now = ()
     createSession, getSession, sessionView, endSession,
     submitAge, requestSignIn, verifySignIn,
     overview, purchase, orderStatus, orderQr, handleWebhook, simulatePayment, applyPayment,
-    testView, answer, sheets, saveSheet, deleteSheet, deleteEverything, purgeExpired,
+    testView, answer, reading, comparison, saveReading, deleteReading, skipRetakeWait, deleteEverything, purgeExpired,
   };
 }
 
