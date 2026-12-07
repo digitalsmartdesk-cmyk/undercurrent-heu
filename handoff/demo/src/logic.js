@@ -36,7 +36,7 @@ function qr(){let s=7,c=[];const r=()=>(s=(s*1103515245+12345)&0x7fffffff)/0x7ff
  const f=(x,y)=>[[0,0],[18,0],[0,18]].some(([a,b])=>x>=a&&x<a+7&&y>=b&&y<b+7);
  const fr=(x,y)=>{for(const[a,b]of[[0,0],[18,0],[0,18]]){const u=x-a,v=y-b;if(u>=0&&u<7&&v>=0&&v<7)return u==0||u==6||v==0||v==6||(u>=2&&u<=4&&v>=2&&v<=4);}return false};
  for(let y=0;y<25;y++)for(let x=0;x<25;x++){const on=f(x,y)?fr(x,y):(x<8&&y<8)||(x>16&&y<8)||(x<8&&y>16)?false:r()>.52;if(on)c.push(`<rect x="${x}" y="${y}" width="1" height="1"/>`);}
- return `<svg viewBox="-1 -1 27 27" shape-rendering="crispEdges" fill="#1c2733" aria-label="Demo QR code">${c.join('')}</svg>`;}
+ return `<svg viewBox="-1 -1 27 27" shape-rendering="crispEdges" fill="#2A1820" aria-label="Demo QR code">${c.join('')}</svg>`;}
 
 
 I.nobell='<path d="M6 17h12l-1.5-2V10a4.5 4.5 0 0 0-9 0v5z"/><path d="M10 20a2 2 0 0 0 4 0"/><path d="M4 4l16 16"/>';
@@ -89,7 +89,7 @@ function nextQuestion(){
   else setState({picks,qIndex:state.qIndex+1,selectedLabel:null});
 }
 const err=()=>`<div class="err" role="alert">${esc(state.error)}</div>`;
-const wm=`<div class="wm">${glyph(1,26)}Undercurrent</div>`;
+const wm=`<div class="wm"><img class="lm" src="${LOGO_MARK}" alt="">Undercurrent</div>`;
 const appnav=on=>`<div class="apphdr">${wm}<div class="nav">
 <button data-a="go-list" class="${on==='list'?'on':''}" aria-label="Reflections">${ic('list')}<span>Reflections</span></button>
 <button data-a="go-account" class="${on==='account'?'on':''}" aria-label="Account">${ic('shield')}<span>Account</span></button>
@@ -107,6 +107,7 @@ function home(){
 <div class="top"><div class="in">${wm}<div class="tnav"><button class="lk" data-a="scroll" data-t="how">How it works</button><button class="lk" data-a="scroll" data-t="looks">What it looks at</button><button class="lk" data-a="scroll" data-t="privacy">Privacy</button><button class="btn sm" data-a="begin">Begin</button></div></div></div>
 
 <section class="hero"><div class="in"><div>
+<img class="herologo" src="${LOGO_FULL}" alt="Undercurrent. What runs beneath, held in private. For adults only.">
 <div class="eyebrow">For adults · Private · Nothing explicit</div>
 <h1>Reflect, privately, on your relationship with your <span class="hl">sexual self</span>.</h1>
 <p class="lead">Undercurrent is a short written reflection for adults. You answer twenty simple multiple-choice questions, one at a time. It gives you back a single reading, in your own terms. No scores, no labels, no advice, and no one else involved.</p>
@@ -147,7 +148,7 @@ agegate:()=>`<div class="screen"><div class="backrow"><button class="ico-btn" da
 <div class="dob"><input data-bind="dobDay" placeholder="DD" inputmode="numeric" maxlength="2" aria-label="Day" value="${esc(state.dobDay)}"><input data-bind="dobMonth" placeholder="MM" inputmode="numeric" maxlength="2" aria-label="Month" value="${esc(state.dobMonth)}"><input class="y" data-bind="dobYear" placeholder="YYYY" inputmode="numeric" maxlength="4" aria-label="Year" value="${esc(state.dobYear)}"></div>
 ${err()}<button class="btn" data-a="submit-age">Continue ${ic('arrow')}</button></div></div></div>`,
 agegate_fail:()=>`<div class="screen"><div class="center"><div style="color:var(--dim)">${glyph(5,72)}</div><p class="serif" style="font-size:24px">For adults only. Thank you.</p></div></div>`,
-register:()=>`<div class="screen"><div class="center"><div class="card"><div style="color:var(--dusk)"><svg class="i" style="width:52px;height:52px;stroke-width:1.4" viewBox="0 0 24 24">${I.mail}</svg></div><h2>Your email</h2>
+register:()=>`<div class="screen"><div class="center"><div class="card"><div style="color:var(--accent)"><svg class="i" style="width:52px;height:52px;stroke-width:1.4" viewBox="0 0 24 24">${I.mail}</svg></div><h2>Your email</h2>
 <div class="chips center-c"><span class="chip">${ic('mail')}Email only</span><span class="chip">${ic('nokey')}No password</span><span class="chip">${ic('no')}Nothing else</span></div>
 <input class="email" type="email" data-bind="email" placeholder="you@example.com" aria-label="Email" value="${esc(state.email)}">${err()}<button class="btn" data-a="enter">Continue ${ic('arrow')}</button></div></div></div>`,
 list:()=>{
@@ -160,7 +161,7 @@ list:()=>{
   if(n>=0){const t=TESTS[n];
     cards.push(`<div class="rc open"><div class="gl">${glyph(t.num,36)}</div><div class="bd"><h3>${esc(t.title)}</h3></div><div class="rt">${state.paid[n]?`<button class="pay" data-a="begin-q" data-i="${n}">Begin</button>`:`<button class="pay" data-a="pay" data-i="${n}">₹${t.price}</button>`}</div></div>`);}
   return `<div class="screen">${appnav('list')}<div class="wrap"><h1 class="lh">Your reflections</h1>${cards.join('')}</div></div>`;},
-payment:()=>{const t=TESTS[state.activeTest];return `<div class="screen">${appnav('')}<div class="backrow"><button class="ico-btn" data-a="go-list" aria-label="Back">${ic('back')}</button></div><div class="center" style="padding-top:8px"><div style="color:var(--dusk)">${glyph(t.num,56)}</div><div class="serif" style="font-size:22px">${esc(t.title)}</div><div class="price1">₹${t.price}</div>
+payment:()=>{const t=TESTS[state.activeTest];return `<div class="screen">${appnav('')}<div class="backrow"><button class="ico-btn" data-a="go-list" aria-label="Back">${ic('back')}</button></div><div class="center" style="padding-top:8px"><div style="color:var(--accent)">${glyph(t.num,56)}</div><div class="serif" style="font-size:22px">${esc(t.title)}</div><div class="price1">₹${t.price}</div>
 <div class="qr"><span class="tag2">DEMO</span>${qr()}</div><div class="chips center-c"><span class="chip">${ic('minus')}This reflection only</span><span class="chip">${ic('receipt')}Discreet on statements</span></div><button class="btn" data-a="paid">Mark as paid ${ic('check')}</button></div></div>`;},
 intro:()=>{const t=TESTS[state.activeTest];return `<div class="screen">${ptop}<div class="pwrap"><div class="bigglyph">${glyph(t.num,96)}</div><h1 class="ptitle">${esc(t.title)}</h1>
 <div class="chips center-c"><span class="chip">${ic('list')}${t.questions.length} questions</span><span class="chip">${ic('nobars')}No score</span><span class="chip">18+</span></div>
@@ -189,9 +190,9 @@ account:()=>{
    else st=`<div class="acts2"><button class="rd" data-a="view" data-i="${i}">${ic('eye')}Read</button></div><span class="st2">${ic('clock')}Retake after 14 days</span><button class="linkbtn" data-a="skip14" data-i="${i}">Demo: skip 14 days</button>`;
    return `<div class="tile done">${glyph(t.num,52)}<h4>${esc(t.title)}</h4>${st}</div>`;}).join('');
   const body=tiles?`<div class="grid">${tiles}</div>`:`<div class="empty">${glyph(1,56)}<p>Nothing here yet.</p></div>`;
-  const del=state.deleteConfirm?`<button class="btn sandfill" data-a="del-all-yes">${ic('trash')}Delete forever</button><button class="btn line" data-a="del-all-no">Cancel</button>`:`<button class="btn sand" data-a="del-all">${ic('trash')}Delete all data</button>`;
+  const del=state.deleteConfirm?`<button class="btn warnfill" data-a="del-all-yes">${ic('trash')}Delete forever</button><button class="btn line" data-a="del-all-no">Cancel</button>`:`<button class="btn warn" data-a="del-all">${ic('trash')}Delete all data</button>`;
   return `<div class="screen">${appnav('account')}<div class="wrap"><h1 class="lh">Account</h1>${body}<div class="danger">${del}</div></div></div>`;},
-support:()=>`<div class="screen"><div class="backrow"><button class="ico-btn" data-a="back-support" aria-label="Back">${ic('back')}</button></div><div class="center" style="padding-top:8px"><div style="color:var(--dusk)"><svg class="i" style="width:60px;height:60px;stroke-width:1.3" viewBox="0 0 24 24">${I.life}</svg></div><p class="serif" style="font-size:26px">You don't have to carry it alone.</p>
+support:()=>`<div class="screen"><div class="backrow"><button class="ico-btn" data-a="back-support" aria-label="Back">${ic('back')}</button></div><div class="center" style="padding-top:8px"><div style="color:var(--accent)"><svg class="i" style="width:60px;height:60px;stroke-width:1.3" viewBox="0 0 24 24">${I.life}</svg></div><p class="serif" style="font-size:26px">You don't have to carry it alone.</p>
 <a class="sup" href="tel:14416">${ic('phone')}<div><b>Tele-MANAS</b><span class="n">14416</span><small>Free · 24/7</small></div></a><a class="sup" href="tel:9820466726">${ic('phone')}<div><b>AASRA</b><span class="n">9820466726</span></div></a></div></div>`
 };
 function render(){

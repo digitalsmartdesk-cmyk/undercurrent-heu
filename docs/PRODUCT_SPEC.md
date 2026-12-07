@@ -43,4 +43,4 @@ Neutral tab title and favicon ("Notebook", plain grey square in the demo) · dis
 No scores, no advice, no diagnosis, **no comparison to others, no "many people"**, no micro-affirmations. The sheet speaks to one person only. Surface-neutrality of options: equal length, title case, plain words, parallel shape.
 
 ## Explicitly excluded
-Explicit or suggestive content or imagery; scoring, percentages, type labels, gauges; comparison to other users; bundles/packages/cross-sell; social proof, testimonials, user counts; advice or "next steps" language; timers, streaks, gamification, urgency devices; any screen showing the shape of the full set of tests.
+Explicit or suggestive content or imagery (the owner-approved logo is the single figurative exception, see DECISIONS); scoring, percentages, type labels, gauges; comparison to other users; bundles/packages/cross-sell; social proof, testimonials, user counts; advice or "next steps" language; timers, streaks, gamification, urgency devices; any screen showing the shape of the full set of tests.

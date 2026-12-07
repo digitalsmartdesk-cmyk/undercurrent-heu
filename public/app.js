@@ -4,6 +4,9 @@
    decision (age gate, sequence, payment, answers, sheets, deletion). */
 
 (() => {
+/* Images sit beside this script: at / on the server, at /public/ in the Pages preview. */
+const ASSET = new URL('.', document.currentScript.src).href;
+
 /* ---------- visuals (the five symbols and line icons from the approved demo) ---------- */
 const G = {
   1: '<circle cx="32" cy="32" r="5" fill="currentColor" stroke="none"/><circle cx="32" cy="32" r="13" stroke-opacity=".75"/><circle cx="32" cy="32" r="22" stroke-opacity=".45"/>',
@@ -189,7 +192,7 @@ async function checkOrder(seq) {
 
 /* ---------- shared pieces ---------- */
 const err = () => `<div class="err" role="alert">${esc(S.error)}</div>`;
-const wm = `<div class="wm">${glyph(1, 26)}Undercurrent</div>`;
+const wm = `<div class="wm"><img class="lm" src="${ASSET}logo-mark.webp" alt="">Undercurrent</div>`;
 const supportBtn = `<button class="ico-btn" data-a="support" aria-label="Support">${ic('life')}</button>`;
 const appnav = (on) => `<div class="apphdr">${wm}<nav class="nav" aria-label="Main">
 <button data-a="nav" data-h="#/reflections" class="${on === 'list' ? 'on' : ''}">${ic('list')}<span>Reflections</span></button>
@@ -223,6 +226,7 @@ function home() {
 <div class="top"><div class="in">${wm}<div class="tnav"><button class="lk" data-a="scroll" data-t="how">How it works</button><button class="lk" data-a="scroll" data-t="looks">What it looks at</button><button class="lk" data-a="scroll" data-t="privacy">Privacy</button><button class="btn sm" data-a="begin">${signedIn ? 'Your reflections' : 'Begin'}</button></div></div></div>
 <main>
 <section class="hero"><div class="in"><div>
+<img class="herologo" src="${ASSET}logo-full.webp" alt="Undercurrent. What runs beneath, held in private. For adults only.">
 <div class="eyebrow">For adults · Private · Nothing explicit</div>
 <h1>Reflect, privately, on your relationship with your <span class="hl">sexual self</span>.</h1>
 <p class="lead">Undercurrent is a short written reflection for adults. You answer twenty simple multiple-choice questions, one at a time. It gives you back a single reading, in your own terms. No scores, no labels, no advice, and no one else involved.</p>
@@ -267,13 +271,13 @@ ${err()}<button class="btn" data-a="submit-age" ${S.busy ? 'disabled' : ''}>Cont
 
   denied: () => `<div class="screen"><main class="center"><div class="c-dim">${glyph(5, 72)}</div><p class="serif-24" tabindex="-1">For adults only. Thank you.</p></main></div>`,
 
-  email: () => `<div class="screen">${backrow('#/')}<main class="center"><div class="card"><div class="c-dusk">${ic('mail', 'i-lg')}</div><h2 tabindex="-1">Your email</h2>
+  email: () => `<div class="screen">${backrow('#/')}<main class="center"><div class="card"><div class="c-accent">${ic('mail', 'i-lg')}</div><h2 tabindex="-1">Your email</h2>
 <div class="chips center-c"><span class="chip">${ic('mail')}Email only</span><span class="chip">${ic('nokey')}No password</span><span class="chip">${ic('no')}Nothing else</span></div>
 <input class="email" type="email" data-bind="email" placeholder="you@example.com" autocomplete="email" aria-label="Email" value="${esc(S.email)}">${err()}
 <button class="btn" data-a="send-link" ${S.busy ? 'disabled' : ''}>Send sign-in link ${ic('arrow')}</button>
 <p class="note c">We email you a link to sign in. That is the only email we ever send.</p></div></main></div>`,
 
-  sent: () => `<div class="screen">${backrow('#/email')}<main class="center"><div class="card"><div class="c-dusk">${ic('mail', 'i-lg')}</div><h2 tabindex="-1">Check your email</h2>
+  sent: () => `<div class="screen">${backrow('#/email')}<main class="center"><div class="card"><div class="c-accent">${ic('mail', 'i-lg')}</div><h2 tabindex="-1">Check your email</h2>
 <p class="note c">If the address is right, a sign-in link is on its way. It works once and expires in a few minutes. The email does not name this product.</p>
 ${S.pub?.dev ? '<p class="note c">Development build: the link is printed in the server log.</p>' : ''}
 ${S.previewLink ? `<p class="note c">Preview: no email is sent. Use this link instead.</p><button class="btn" data-a="nav" data-h="${esc(S.previewLink)}">Open sign-in link ${ic('arrow')}</button>` : ''}
@@ -314,7 +318,7 @@ ${S.previewLink ? `<p class="note c">Preview: no email is sent. Use this link in
     const actions = !o ? '' : o.status === 'expired'
       ? `<button class="btn" data-a="new-code">Show a new code ${ic('redo')}</button>`
       : `<button class="btn line" data-a="check-paid">I have paid</button>${S.pub.mockPayments ? `<button class="btn" data-a="simulate">Simulate payment (development) ${ic('check')}</button>` : ''}`;
-    return `<div class="screen">${appnav('')}${backrow('#/reflections', false)}<main class="center pt8"><div class="c-dusk">${glyph(t.num, 56)}</div><h1 class="serif-22" tabindex="-1">${esc(t.title)}</h1><div class="price1">${o ? inr(o.amountPaise) : inr(S.pub.pricePaise)}</div>
+    return `<div class="screen">${appnav('')}${backrow('#/reflections', false)}<main class="center pt8"><div class="c-accent">${glyph(t.num, 56)}</div><h1 class="serif-22" tabindex="-1">${esc(t.title)}</h1><div class="price1">${o ? inr(o.amountPaise) : inr(S.pub.pricePaise)}</div>
 <div class="qr">${S.pub.mockPayments ? '<span class="tag2">TEST</span>' : ''}${qr}</div>
 <p class="note c">Scan with any UPI app and pay. This page moves on by itself once the payment is confirmed.</p>
 <div class="chips center-c"><span class="chip">${ic('minus')}This reflection only</span><span class="chip">${ic('receipt')}Discreet on statements</span></div>
@@ -387,13 +391,13 @@ ${c.shifted ? `<details class="about"><summary>${ic('list')}What shifted</summar
     }).join('');
     const body = tiles ? `<div class="grid">${tiles}</div>` : `<div class="empty">${glyph(1, 56)}<p>Nothing here yet.</p></div>`;
     const del = S.deleteConfirm
-      ? `<p class="note c">This removes your account, every reading and any unfinished answers, immediately and permanently.</p><button class="btn sandfill" data-a="del-all-yes" ${S.busy ? 'disabled' : ''}>${ic('trash')}Delete forever</button><button class="btn line" data-a="del-all-no">Cancel</button>`
-      : `<button class="btn sand" data-a="del-all">${ic('trash')}Delete all data</button>`;
+      ? `<p class="note c">This removes your account, every reading and any unfinished answers, immediately and permanently.</p><button class="btn warnfill" data-a="del-all-yes" ${S.busy ? 'disabled' : ''}>${ic('trash')}Delete forever</button><button class="btn line" data-a="del-all-no">Cancel</button>`
+      : `<button class="btn warn" data-a="del-all">${ic('trash')}Delete all data</button>`;
     return `<div class="screen">${appnav('account')}<main class="wrap"><h1 class="lh" tabindex="-1">Account</h1>${body}${err()}<div class="danger">${del}</div>
 <div class="acct-foot"><button class="linkbtn" data-a="signout">Sign out</button></div></main></div>`;
   },
 
-  support: () => `<div class="screen"><div class="backrow"><button class="ico-btn" data-a="back" aria-label="Back">${ic('back')}</button></div><main class="center pt8"><div class="c-dusk">${ic('life', 'i-xl')}</div><h1 class="serif-26" tabindex="-1">You don't have to carry it alone.</h1>
+  support: () => `<div class="screen"><div class="backrow"><button class="ico-btn" data-a="back" aria-label="Back">${ic('back')}</button></div><main class="center pt8"><div class="c-accent">${ic('life', 'i-xl')}</div><h1 class="serif-26" tabindex="-1">You don't have to carry it alone.</h1>
 ${(S.pub?.support || []).map((s) => `<a class="sup" href="tel:${s.number}">${ic('phone')}<div><b>${esc(s.name)}</b><span class="n">${s.number}</span>${s.note ? `<small>${esc(s.note)}</small>` : ''}</div></a>`).join('')}</main></div>`,
 
   deleted: () => `<div class="screen"><main class="center"><div class="c-dim">${glyph(5, 72)}</div><h1 class="serif-24" tabindex="-1">Everything has been deleted.</h1><button class="linkbtn" data-a="nav" data-h="#/">Close</button></main></div>`,

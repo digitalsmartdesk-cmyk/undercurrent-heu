@@ -2,7 +2,7 @@
 import pathlib
 here = pathlib.Path(__file__).parent
 r = here / 'src' if (here / 'src').exists() else here
-tests, css, logic = (r/'tests.js').read_text(), (r/'style.css').read_text(), (r/'logic.js').read_text()
+tests, css, logic, logo = (r/'tests.js').read_text(), (r/'style.css').read_text(), (r/'logic.js').read_text(), (r/'logo.js').read_text()
 html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -22,6 +22,7 @@ html = f"""<!DOCTYPE html>
 <script>
 'use strict';
 {tests}
+{logo}
 {logic}
 </script>
 </body>

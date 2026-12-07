@@ -22,6 +22,7 @@ choose where the handoff is silent, so the owner can confirm or change each one.
 | Sign-in length | 7 days. | `SESSION_DAYS` |
 | Email sender | Resend, sender name "Notebook". Use a sending domain with no link to the interim host's brand. | `MAIL_PROVIDER`, `MAIL_FROM` |
 | After "delete everything" | Payment rows keep only the gateway reference and amount, with no link to the person (for refunds of late payments). For legal review. | `src/service.js` |
+| Logo files | The two transparent images the demo embeds (`handoff/demo/src/logo.js`) are served as files, `public/logo-mark.webp` (13 KB) and `public/logo-full.webp` (86 KB), because the CSP allows no inline data beyond images and a 130 KB script is heavier than the files. The 1.4 MB source PNG is kept in `handoff/assets/` only and never served. Tab title and favicon stay neutral. | `public/app.js` |
 
 ## Publishing and the public repository
 This repository is public and GitHub Pages serves every file in it. `content/tests.json` and

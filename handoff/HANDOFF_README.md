@@ -12,6 +12,7 @@ Five tests, each **₹99, 20 questions, 4 options each**, bought one at a time, 
 |---|---|
 | `demo/index.html` | The **approved visual and UX target**, one self-contained file. Open in a browser. |
 | `demo/src/` | The same demo split into `style.css`, `logic.js`, `tests.js`; `python3 demo/build.py` rebuilds `index.html`. |
+| `assets/undercurrent-logo.png` | The owner-supplied logo (source file). The demo embeds a transparent version of it. |
 | `data/tests.json` | **The real content:** 5 tests, 100 questions, 400 options with their implication lines, intro paragraphs and quiet lines (tests 1–4). Includes 9 owner-approved wording changes. |
 | `docs/PRODUCT_SPEC.md` | Product rules. Non-negotiable. |
 | `docs/DECISIONS.md` | Decisions taken, and what is still open. |

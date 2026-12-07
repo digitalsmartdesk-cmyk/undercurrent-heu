@@ -20,7 +20,7 @@ function placeholderQr(seed) {
     const on = f !== null ? f : quiet ? false : r() > 0.52;
     if (on) cells.push(`<rect x="${x}" y="${y}" width="1" height="1"/>`);
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 27 27" shape-rendering="crispEdges" fill="#1c2733">${cells.join('')}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 27 27" shape-rendering="crispEdges" fill="#2A1820">${cells.join('')}</svg>`;
 }
 
 function createMockProvider() {

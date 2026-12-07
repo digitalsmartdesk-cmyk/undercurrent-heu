@@ -15,6 +15,7 @@
 | Home-page copy | Approved as in the demo. |
 | Test 4 safeguard | No mandatory crisis interstitial; persistent support link everywhere; support-pointing lines are already in the content. |
 | Hosting (interim) | `undercurrent-heu.quizykoo.online`, temporary; the owner will migrate later. Because it sits on another of the owner's brand domains, keep it out of search indexing and keep sender name, billing descriptor and analytics free of any link to that brand. |
+| Logo and palette | Owner-supplied logo adopted (wine, terracotta, cream). The demo's palette was recoloured to match, replacing the earlier dusk-blue scheme and its no-red/pink/purple rule. The logo's figure is the one figurative image; the product spec's "no imagery of people or bodies" applies to the interface and its illustrations, and the owner has accepted the logo as an exception. Tab title and favicon stay neutral. |
 
 ## Still open (build phase)
 1. Payment provider and exact billing descriptor wording.

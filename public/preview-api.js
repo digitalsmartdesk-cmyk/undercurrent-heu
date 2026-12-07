@@ -103,7 +103,7 @@
       const quiet = (x < 8 && y < 8) || (x > 16 && y < 8) || (x < 8 && y > 16);
       if (f !== null ? f : quiet ? false : r() > 0.52) cells.push(`<rect x="${x}" y="${y}" width="1" height="1"/>`);
     }
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 27 27" shape-rendering="crispEdges" fill="#1c2733">${cells.join('')}</svg>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 27 27" shape-rendering="crispEdges" fill="#2A1820">${cells.join('')}</svg>`;
     return `data:image/svg+xml,${encodeURIComponent(svg)}`;
   }
   const orderView = (o) => ({ id: o.id, status: o.status !== 'paid' && o.expiresAt <= now() ? 'expired' : o.status, amountPaise: o.amount, expiresAt: o.expiresAt, ready: true, qrUrl: placeholderQr(o.id) });
