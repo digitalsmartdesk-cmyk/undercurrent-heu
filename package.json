@@ -1,0 +1,13 @@
+{
+  "name": "undercurrent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Undercurrent: five private, pay-per-test written reflections for adults.",
+  "license": "UNLICENSED",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.js",
+    "dev": "node --disable-warning=ExperimentalWarning --watch-path=src --watch-path=content src/server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
+  }
+}

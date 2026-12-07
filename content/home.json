@@ -1,0 +1,16 @@
+{
+  "_note": "Home-page copy drafted for the demo and NOT yet approved by the owner (see docs/PRODUCT_SPEC.md, open decisions). Test titles come from tests.json. The hero preview reuses test 1's existing sample questions; it never adds new question text.",
+  "blurbs": {
+    "1": "The whole picture: how at ease you are, what you learned early, who you can be honest with.",
+    "2": "Desire as an inner experience: what wakes it, what quiets it, how you feel about having it.",
+    "3": "What closeness asks of you: being seen, asking for things, saying no.",
+    "4": "Silence and shame, handled gently. No details of anything that happened.",
+    "5": "Self-acceptance, and the relationship you would want with this part of yourself."
+  },
+  "preview": {
+    "test": 1,
+    "question": 2,
+    "selected": "b",
+    "sheetPicks": ["b", "b", "a", "b"]
+  }
+}
